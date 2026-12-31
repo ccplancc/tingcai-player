@@ -22,6 +22,16 @@ body.skin-starlight .topbar::after { content: ''; position: absolute; left: 0; r
 .brand-title { font-size: 17px; font-weight: 800; letter-spacing: 1px; white-space: nowrap;
                background: var(--rainbow); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .logo { width: 120px; height: 40px; background: url(../../assets/logo.png) no-repeat center / contain; flex: none; }
+.top-quote { flex: 1; min-width: 0; text-align: center; padding: 0 10px; overflow: hidden; white-space: nowrap;
+             font-size: 11px; letter-spacing: .6px; color: var(--dim); opacity: .78; }
+.top-quote span { display: inline-block; transition: opacity .9s ease, transform .9s ease; }
+.top-quote.fade span { opacity: 0; transform: translateY(-4px); }
+.top-meta { display: flex; align-items: center; gap: 7px; flex: none; margin-right: 8px;
+            font-size: 10px; color: var(--dim); white-space: nowrap; }
+.top-author { opacity: .85; }
+.top-ver { padding: 2px 6px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: var(--accent); }
+@media (max-width: 1040px) { .top-quote { display: none; } }
+@media (max-width: 960px) { .top-author { display: none; } }
 .top-search { margin-left: 14px; }
 .top-search input { width: 260px; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--line);
                     background: rgba(255,255,255,.06); color: var(--text); font-size: 12px; }
@@ -85,9 +95,18 @@ body.skin-starlight .topbar::after { content: ''; position: absolute; left: 0; r
 .lyric-panel:hover .lrc-expand-btn, .lyric-panel.expanded .lrc-expand-btn { opacity: 1; }
 .lrc-expand-btn:hover { background: rgba(96,138,124,.35); color: var(--text); }
 .vinyl-wrap { position: absolute; top: 16px; left: 0; right: 0; height: 190px; }
-.vinyl { position: absolute; top: 4px; left: 50%; margin-left: -86px; width: 172px; height: 172px; }
-.vinyl-cloud { position: absolute; top: 64px; left: 50%; margin-left: -26px; width: 52px; height: 52px; border-radius: 50%; }
-.vinyl-arm { position: absolute; top: -10px; right: 16px; width: 30px; height: 155px; pointer-events: none; }
+.vinyl { position: absolute; top: 4px; left: 50%; margin-left: -86px; width: 172px; height: 172px;
+         animation: vinylSpin 9s linear infinite; animation-play-state: paused; }
+.vinyl-cloud { position: absolute; top: 60px; left: 50%; margin-left: -30px; width: 60px; height: 60px; border-radius: 50%;
+               box-shadow: 0 0 18px rgba(150,120,255,.35);
+               animation: vinylSpin 9s linear infinite; animation-play-state: paused; }
+.vinyl-arm { position: absolute; top: -10px; right: 16px; width: 30px; height: 155px; pointer-events: none;
+             transform-origin: 82% 10%; transform: rotate(0deg);
+             transition: transform .9s cubic-bezier(.22,.8,.3,1); }
+body.playing .vinyl, body.playing .vinyl-cloud { animation-play-state: running; }
+body.playing .vinyl-arm { transform: rotate(30deg); }
+.lyric-panel.expanded .vinyl, .lyric-panel.expanded .vinyl-cloud { animation-duration: 13s; }
+@keyframes vinylSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .lyric-title { position: absolute; left: 0; right: 0; top: 214px; height: 28px; line-height: 28px; text-align: center;
                color: #8b95a3; font-size: 12px; padding: 0 32px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lyric-chevron { position: absolute; left: 20px; top: 0; font-size: 20px; line-height: 26px; }
@@ -117,6 +136,21 @@ body.skin-starlight .topbar::after { content: ''; position: absolute; left: 0; r
                 transition: opacity .2s; }
 .lyric-panel:hover .auto-lrc-btn { opacity: 1; }
 .auto-lrc-btn:hover { color: #eef2ec; background: rgba(255,255,255,.12); }
+
+/* 空白区域随机浮动治愈系短文案 */
+.healing-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.healing-float { position: absolute; white-space: nowrap; font-size: 12px; letter-spacing: 1px;
+                 color: rgba(238,232,255,.62); text-shadow: 0 0 14px rgba(180,151,255,.35);
+                 animation: healingDrift 14s ease-in-out forwards; }
+.healing-float.rainbow { background: var(--rainbow); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@keyframes healingDrift {
+  0%   { opacity: 0; transform: translate3d(0, 14px, 0); }
+  18%  { opacity: .72; }
+  72%  { opacity: .58; }
+  100% { opacity: 0; transform: translate3d(0, -30px, 0); }
+}
+.empty-healing { margin: 52px 18px; text-align: center; color: var(--dim); font-size: 12px; line-height: 2; }
+.empty-healing b { display: block; color: var(--accent); font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 
 /* 展开歌词面板：平铺主界面，复刻旧版「展开歌词页」 */
 .lyric-panel.expanded { position: absolute; left: 0; right: 0; top: 0; bottom: 0; width: auto; z-index: 25;
