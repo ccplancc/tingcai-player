@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>听彩 · 我听见了音乐的色彩</title>
+<link rel="stylesheet" href="css/main.css">
+</head>
+<body class="skin-jade">
+<div class="topbar">
+  <div class="brand"><img class="brand-ico" src="../assets/app_32.png" alt=""><span class="brand-title">听彩</span><span class="logo" title="我听见了音乐的色彩"></span></div>
+  <div class="top-search"><input id="topSearch" type="text" placeholder="搜索本地歌曲 / 歌手 / 专辑"></div>
+  <div class="top-actions">
+    <button id="btnAddFolder" class="tb-btn" title="添加音乐目录">＋ 添加目录</button>
+    <button id="btnSpectrum" class="tb-btn" title="开关频谱光效">频谱光效</button>
+    <button id="btnSkin" class="tb-btn" title="切换皮肤">皮肤切换</button>
+    <button id="btnMini" class="tb-win" title="最小化">─</button>
+    <button id="btnClose" class="tb-win" title="关闭">×</button>
+  </div>
+</div>
+
+<div class="main">
+  <aside class="sidebar">
+    <div class="side-group">本地音乐</div>
+    <a class="side-item active" data-view="all">全部歌曲 <span id="cntAll">0</span></a>
+    <a class="side-item" data-view="recent">最近播放</a>
+    <a class="side-item" data-view="albums">全部专辑</a>
+    <a class="side-item" data-view="artists">歌手</a>
+    <a class="side-item" data-view="quality">品质检测</a>
+    <div class="side-group">文件夹导入</div>
+    <div id="folderNav" class="folder-nav"></div>
+    <div class="side-group side-fold" id="moodGroup"><span>颜色心情</span><i class="fold-caret">▾</i></div>
+    <div id="moodNav" class="mood-nav folded"></div>
+    <div class="side-group side-fold" id="genreGroup"><span>音乐类型</span><i class="fold-caret">▾</i></div>
+    <div id="genreNav" class="genre-nav folded"></div>
+    <div class="side-group side-fold" id="toolGroup"><span>工具</span><i class="fold-caret">▾</i></div>
+    <div id="toolNav" class="tool-nav folded">
+      <a class="side-item" data-view="effects">音效中心</a>
+      <a class="side-item" data-view="tagEdit">标签管理</a>
+    </div>
+  </aside>
+
+  <section class="content">
+    <div class="content-head">
+      <h2 id="viewTitle">全部歌曲</h2>
+      <div class="content-tools">
+        <button id="btnPlayAll" class="ct-btn">全部播放</button>
+        <button id="btnImportFiles" class="ct-btn">导入单曲</button>
+        <button id="btnBatchTag" class="ct-btn">批量打标</button>
+        <span id="viewCount" class="ct-count"></span>
+      </div>
+    </div>
+    <div id="tableHead" class="table-head"><span>#</span><span>歌曲</span><span>歌手</span><span>专辑</span><span>时长</span></div>
+    <div id="songList" class="song-list"></div>
+  </section>
+
+  <aside id="lyricPanel" class="lyric-panel">
+    <canvas id="spectrumCanvas" class="spectrum-canvas"></canvas>
+    <button id="btnLrcExpand" class="lrc-expand-btn" title="展开歌词面板">‹</button>
+    <div class="vinyl-wrap">
+      <img class="vinyl" src="../assets/vinyl.png" alt="">
+      <img class="vinyl-cloud" src="../assets/lrc_cloud.png" alt="">
+      <img class="vinyl-arm" src="../assets/arm.png" alt="">
+    </div>
+    <div class="lyric-title"><span id="lyricTitle">听彩</span></div>
+    <div class="lyric-body" id="lyricBody"><div class="lyric-track" id="lyricTrack"></div></div>
+    <div class="lyric-fade lyric-fade-top"></div>
+    <div class="lyric-fade lyric-fade-bot"></div>
+    <button id="btnLyricSearch" class="lyric-search-btn" title="搜索 / 导入歌词">搜索</button>
+    <button id="btnAutoLrc" class="auto-lrc-btn" title="AI 智能匹配当前歌曲歌词">智能匹配</button>
+    <button id="btnCoverMatch" class="cover-match-btn" title="智能关联专辑与歌手封面">智能配图</button>
+  </aside>
+</div>
+
+<div class="playbar">
+  <div class="pb-controls">
+    <button id="btnMode" class="pb-btn mode" title="播放模式">⟳</button>
+    <button id="btnPrev" class="pb-btn" title="上一首">⏮</button>
+    <button id="btnPlay" class="pb-btn play" title="播放 / 暂停">▶</button>
+    <button id="btnNext" class="pb-btn" title="下一首">⏭</button>
+  </div>
+  <div class="pb-song" id="pbSong">未播放</div>
+  <div class="pb-progress">
+    <span id="pbTime">00:00 / 00:00</span>
+    <input id="pbSeek" type="range" min="0" max="1000" value="0" title="播放进度">
+  </div>
+  <div class="pb-right">
+    <button id="btnEq" class="pb-btn txt" title="音效中心">音效</button>
+    <button id="btnMute" class="pb-btn" title="静音">🔊</button>
+    <input id="pbVolume" type="range" min="0" max="100" value="70" title="音量">
+  </div>
+</div>
+
+<div id="modalRoot" class="modal-root" style="display:none"></div>
+<script src="js/audio.js"></script>
+<script src="js/lyrics.js"></script>
+<script src="js/tags.js"></script>
+<script src="js/effects.js"></script>
+<script src="js/quality.js"></script>
+<script src="js/covers.js"></script>
+<script src="js/spectrum.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
