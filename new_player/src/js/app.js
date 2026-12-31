@@ -243,7 +243,9 @@
       var groups = groupedCards(filter.view === 'albums' ? 'albumName' : 'singerName');
       document.getElementById('viewCount').textContent = groups.length + (filter.view === 'albums' ? ' 张专辑' : ' 位歌手');
       if (!groups.length) {
-        document.getElementById('songList').innerHTML = '<div class="placeholder">暂无歌曲，点击右上角「＋ 添加目录」导入本地音乐</div>';
+        var q = window.YunxHealing ? window.YunxHealing.pick() : '听见色彩，也听见自己';
+      document.getElementById('songList').innerHTML = '<div class="empty-healing"><b>' + esc(q) + '</b>' +
+        '暂无歌曲，点击右上角「＋ 添加目录」导入本地音乐</div>';
         return;
       }
       document.getElementById('songList').innerHTML = '<div class="card-grid">' + groups.map(function (g) {
@@ -274,7 +276,9 @@
       return;
     }
     if (!list.length) {
-      document.getElementById('songList').innerHTML = '<div class="placeholder">暂无歌曲，点击右上角「＋ 添加目录」导入本地音乐</div>';
+      var q = window.YunxHealing ? window.YunxHealing.pick() : '听见色彩，也听见自己';
+      document.getElementById('songList').innerHTML = '<div class="empty-healing"><b>' + esc(q) + '</b>' +
+        '暂无歌曲，点击右上角「＋ 添加目录」导入本地音乐</div>';
       return;
     }
     renderSongRows(list);
@@ -358,6 +362,7 @@
     audio.onEnded = function () { step(1, true); };
     audio.onState = function (p) {
       playing = p;
+      document.body.classList.toggle('playing', !!p);
       document.getElementById('btnPlay').textContent = p ? '⏸' : '▶';
     };
 
@@ -558,6 +563,7 @@
 
   function init() {
     bind();
+    if (window.YunxHealing) window.YunxHealing.init();
     loadStore().then(function () {
       var ids = store.recent || [];
       if (ids.length) recent = ids.map(function (id) { return { id: id }; });
