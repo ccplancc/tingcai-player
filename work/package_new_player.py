@@ -13,7 +13,7 @@ ELECTRON_DIST = os.path.join(SRC, 'node_modules', 'electron', 'dist')
 PNG_DIR = os.path.join(ROOT, 'work', 'tingcai_brand_pack', '各尺寸PNG')
 DIST = os.path.join(ROOT, 'dist', 'yunx_new')
 APP_DIR = os.path.join(DIST, 'resources', 'app')
-ZIP_PATH = os.path.join(ROOT, '听彩_星虹夜色版_v1.1.0.zip')
+ZIP_PATH = os.path.join(ROOT, '听彩_星虹夜色版_v1.1.1.zip')
 
 sys.path.insert(0, os.path.join(ROOT, 'work'))
 from icon_patch import pe_layout, walk_entries
@@ -66,11 +66,11 @@ def patch_version_info(d, base, r2o):
         'CompanyName': '云谷子',
         'FileDescription': '听彩',
         'InternalName': '听彩.exe',
-        'LegalCopyright': 'Copyright (C) 云谷子. All rights reserved.',
+        'LegalCopyright': 'Copyright (C) 云谷大叔. All rights reserved.',
         'OriginalFilename': '听彩.exe',
         'ProductName': '听彩',
-        'FileVersion': '1.1.0.0',
-        'ProductVersion': '1.1.0.0',
+        'FileVersion': '1.1.1.0',
+        'ProductVersion': '1.1.1.0',
     }
     count = 0
     for path, _data, de, drva, dsz in walk_entries(d, base, base):
@@ -221,15 +221,16 @@ def write_assoc_vbs():
 
 
 def write_readme():
-    txt = """听彩 · 高品质智能音乐播放器 v1.1.0（星虹夜色）
+    txt = """听彩 · 高品质智能音乐播放器 v1.1.1（星虹夜色）
 我听见了旋律的色彩
-===========================================
+作者：云谷大叔    发行者：云谷子
+================================================
 
 一、启动
 双击「听彩.exe」即可运行，无需安装、无需账号、不依赖任何停服服务。
 默认隐藏原生菜单栏（File / Edit / View / Window / Help），界面更纯粹。
 数据保存在 %APPDATA%\\听彩\\tingcai（曲库目录、标签、皮肤、音效、歌词与封面缓存），
-首次启动会自动从旧版「云享畅听」迁移全部数据；彻底卸载只需删除本文件夹及该数据目录。
+首次启动会自动迁移旧版曲库、标签、歌词与封面缓存；彻底卸载只需删除本文件夹及该数据目录。
 
 二、核心能力
 1. AI 智能歌词自动关联：播放歌曲时自动读取音频内嵌歌词与本地缓存，缺失时并行检索
@@ -245,8 +246,9 @@ def write_readme():
 4. 全部专辑 / 歌手：卡片展示缩略图与曲目数，点击进入详情并「播放全部」。封面按
    「音频内嵌封面 → 同目录封面图片 → 联网智能关联」优先级抓取，自动检索网易云音乐 /
    QQ 音乐按相似度匹配并缓存；也可点歌词区「智能配图」手动关联。
-5. 原版黑胶歌词区与展开面板：真实黑胶唱片、银色唱针与青玉云纹素材，歌词随播放进度
-   自动高亮平滑滚屏。点击歌词区左侧「‹」可展开平铺主界面，再点「›」或按 Esc 收起。
+5. 原版黑胶歌词区与展开面板：真实黑胶唱片、银色唱针与圆形主 Logo 徽章；播放时唱片
+   与中心徽章同步匀速旋转、唱针自动落针，暂停时定格并抬针；歌词随播放进度自动高亮
+   平滑滚屏。点击歌词区左侧「‹」可展开平铺主界面，再点「›」或按 Esc 收起。
 6. 播放模式：列表循环 / 单曲循环 / 顺序播放 / 随机播放，自动记忆。
 7. 品质检测：扫描编码格式、采样率、位深、码率，并对无损曲目做 16k–20kHz 高频截止
    频谱分析，列出「疑似假无损」清单，支持筛选、播放与打开所在目录，结果自动缓存。
@@ -258,6 +260,8 @@ def write_readme():
     「星虹夜色 / 墨玉青玉 / 经典深黑」三套皮肤间手动切换并自动记忆。
 11. 音频格式关联：双击 file_assoc.vbs 关联 MP3/FLAC/WAV/APE/M4A/AAC/OGG/WMA 共 8 种
     格式并启用专属星虹图标；命令行运行 cscript file_assoc.vbs unset 可取消关联。
+12. 治愈系留白：顶栏显示作者「云谷大叔」与版本号，并在顶栏与歌词区/空列表的留白处
+    随机缓慢浮动治愈系短文案；播放歌词出现后自动让位，不干扰阅读。
 
 三、技术说明
 本版为完全重写的 Electron 33 + Web Audio 架构，不再依赖原酷狗内核与任何在线服务账号。
