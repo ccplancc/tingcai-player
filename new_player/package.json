@@ -1,13 +1,13 @@
 {
   "name": "tingcai",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "听彩 · 我听见了旋律的色彩 — 高品质智能音乐播放器",
   "main": "main.js",
   "scripts": {
     "start": "electron ."
   },
   "keywords": [],
-  "author": "",
+  "author": "云谷大叔",
   "license": "ISC",
   "dependencies": {
     "electron": "^33.4.11",

@@ -91,6 +91,7 @@
     state.text = String(text || '');
     state.lines = parseLrc(state.text);
     var track = document.getElementById('lyricTrack');
+    if (global.YunxHealing) global.YunxHealing.setLyricEmpty(!state.lines.length);
     if (!state.lines.length) {
       track.innerHTML = '<div class="lyric-empty">正在智能关联歌词…<br/>也可点击「搜索」手动获取</div>';
       state.activeIdx = -1;

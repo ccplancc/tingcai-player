@@ -8,6 +8,8 @@
 <body class="skin-starlight">
 <div class="topbar">
   <div class="brand"><img class="brand-ico" src="../assets/app_32.png" alt=""><span class="brand-title">听彩</span><span class="logo" title="我听见了旋律的色彩"></span></div>
+  <div class="top-quote" id="topQuote" title="治愈系短句"><span id="topQuoteText"></span></div>
+  <div class="top-meta"><span class="top-author">作者：云谷大叔</span><span class="top-ver" id="topVer">v1.1.1</span></div>
   <div class="top-search"><input id="topSearch" type="text" placeholder="搜索本地歌曲 / 歌手 / 专辑"></div>
   <div class="top-actions">
     <button id="btnAddFolder" class="tb-btn" title="添加音乐目录">＋ 添加目录</button>
@@ -55,6 +57,7 @@
 
   <aside id="lyricPanel" class="lyric-panel">
     <canvas id="spectrumCanvas" class="spectrum-canvas"></canvas>
+    <div id="healingLayer" class="healing-layer"></div>
     <button id="btnLrcExpand" class="lrc-expand-btn" title="展开歌词面板">‹</button>
     <div class="vinyl-wrap">
       <img class="vinyl" src="../assets/vinyl.png" alt="">
@@ -98,6 +101,7 @@
 <script src="js/quality.js"></script>
 <script src="js/covers.js"></script>
 <script src="js/spectrum.js"></script>
+<script src="js/healing.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
