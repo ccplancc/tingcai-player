@@ -314,9 +314,11 @@
     if (!current) return;
     if (playing) audio.pause(); else audio.play();
   }
+  var playSeq = 0;
   function playSong(song) {
     if (!song) return;
     current = song;
+    var seq = ++playSeq;
     recent = [song].concat(recent.filter(function (s) { return s.path !== song.path; })).slice(0, 200);
     saveStore({ recent: recent.map(function (s) { return s.id; }) });
     document.getElementById('pbSong').textContent = song.singerName ? (song.songName + ' - ' + song.singerName) : song.songName;
@@ -329,9 +331,21 @@
       }, 120);
     }
     audio.el.loop = playMode === 'single';
-    audio.load('file:///' + song.path.replace(/\\/g, '/'));
-    audio.play().catch(function () {});
+    var orig = 'file:///' + song.path.replace(/\\/g, '/');
     renderList();
+    function start(src) {
+      if (seq !== playSeq || !current || current.path !== song.path) return;
+      audio.load(src);
+      audio.play().catch(function () {});
+    }
+    if (window.yunx.audioPrepare) {
+      window.yunx.audioPrepare(song).then(function (r) {
+        if (r && r.ok && r.url) {
+          if (!r.direct && r.codec) toast('已解码 ' + r.codec.toUpperCase() + ' 音频' + (r.cached ? '（缓存）' : ''));
+          start(r.url);
+        } else start(orig);
+      }).catch(function () { start(orig); });
+    } else start(orig);
   }
   function step(delta, isEnded) {
     var list = visibleSongs();
