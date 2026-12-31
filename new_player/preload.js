@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('yunx', {
   dialogFiles: () => ipcRenderer.invoke('dialog:files'),
   dialogLrc: () => ipcRenderer.invoke('dialog:lrc'),
   scanLibrary: (folders) => ipcRenderer.invoke('library:scan', folders),
+  audioPrepare: (song) => ipcRenderer.invoke('audio:prepare', song),
     searchLRCLIB: (q) => ipcRenderer.invoke('lyrics:searchLRCLIB', q),
     searchKugou: (q) => ipcRenderer.invoke('lyrics:searchKugou', q),
     searchNetease: (q) => ipcRenderer.invoke('lyrics:searchNetease', q),

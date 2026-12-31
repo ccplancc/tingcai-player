@@ -3,6 +3,8 @@ const path = require('path');
 const fs = require('fs');
 const https = require('https');
 const http = require('http');
+const zlib = require('zlib');
+const { spawn } = require('child_process');
 const { loadMusicMetadata } = require('music-metadata');
 const crypto = require('crypto');
 app.commandLine.appendSwitch('lang', 'zh-CN');
@@ -656,6 +658,98 @@ ipcMain.handle('covers:smart', async (e, { kind, name, artist }) => {
     }
     return { ok: false, reason: '图片下载失败' };
   } catch (err) { return { ok: false, reason: String(err) }; }
+});
+
+// ===== DTS / 非常规编码解码桥接 =====
+// 部分 DTS 6.1 WAV 伪装成 PCM WAV 头，Chromium 会把它当 PCM 播放成白噪音。
+// 播放前做轻量启发式检测，必要时用内置 FFmpeg 转码为立体声 PCM 并缓存。
+let ffmpegExePromise = null;
+function ffmpegExe() {
+  if (ffmpegExePromise) return ffmpegExePromise;
+  ffmpegExePromise = (async () => {
+    const userBin = path.join(dataDir(), 'bin', 'ffmpeg.exe');
+    if (fs.existsSync(userBin)) return userBin;
+    const gz = path.join(__dirname, 'bin', 'ffmpeg.exe.gz');
+    if (!fs.existsSync(gz)) return null;
+    fs.mkdirSync(path.dirname(userBin), { recursive: true });
+    const tmp = userBin + '.tmp';
+    await new Promise((resolve, reject) => {
+      const inp = fs.createReadStream(gz);
+      const out = fs.createWriteStream(tmp);
+      inp.on('error', reject);
+      out.on('error', reject);
+      out.on('finish', resolve);
+      inp.pipe(zlib.createGunzip()).pipe(out);
+    });
+    fs.renameSync(tmp, userBin);
+    return userBin;
+  })().catch(() => null);
+  return ffmpegExePromise;
+}
+
+function probeCodec(exe, file) {
+  return new Promise(resolve => {
+    const p = spawn(exe, ['-hide_banner', '-i', file], { windowsHide: true });
+    let err = '';
+    p.stderr.on('data', d => { err += d.toString('utf8'); if (err.length > 12000) p.kill(); });
+    p.on('error', () => resolve({ ok: false, codec: '' }));
+    p.on('close', () => {
+      const m = /Audio:\s*([a-z0-9_]+)/i.exec(err);
+      resolve({ ok: true, codec: m ? m[1].toLowerCase() : '' });
+    });
+  });
+}
+
+const transcodeJobs = new Map();
+function transcodeToPcm(exe, file, out) {
+  if (transcodeJobs.has(out)) return transcodeJobs.get(out);
+  const job = new Promise((resolve, reject) => {
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const p = spawn(exe, [
+      '-hide_banner', '-loglevel', 'error', '-y', '-i', file,
+      '-vn', '-ac', '2', '-ar', '44100', '-c:a', 'pcm_s16le', out
+    ], { windowsHide: true });
+    let err = '';
+    p.stderr.on('data', d => { err += d.toString('utf8'); });
+    p.on('error', reject);
+    p.on('close', code => {
+      if (code === 0 && fs.existsSync(out) && fs.statSync(out).size > 44) resolve(out);
+      else reject(new Error(err.trim() || ('ffmpeg exit ' + code)));
+    });
+  }).finally(() => transcodeJobs.delete(out));
+  transcodeJobs.set(out, job);
+  return job;
+}
+
+const NATIVE_EXT = new Set(['.mp3', '.flac', '.ogg', '.oga', '.m4a', '.aac', '.mp4', '.webm', '.wav']);
+const fileUrl = p => 'file:///' + p.replace(/\\/g, '/');
+
+ipcMain.handle('audio:prepare', async (e, song) => {
+  const file = typeof song === 'string' ? song : song && song.path;
+  if (!file || !fs.existsSync(file)) return { ok: false, url: '' };
+  const orig = fileUrl(file);
+  const ext = path.extname(file).toLowerCase();
+  // WAV 容器可能伪装 PCM 头封装 DTS/AC3 码流，统一探测真实编码（约 50ms）
+  const needProbe = ext === '.wav' || !NATIVE_EXT.has(ext);
+  if (!needProbe) return { ok: true, url: orig, direct: true };
+  const exe = await ffmpegExe();
+  if (!exe) return { ok: true, url: orig, direct: true, warning: '缺少解码组件' };
+  const info = await probeCodec(exe, file);
+  const nativePcm = info.ok && /^pcm_/.test(info.codec);
+  if (nativePcm) return { ok: true, url: orig, direct: true };
+  const st = fs.statSync(file);
+  const key = crypto.createHash('sha1').update(file + '|' + st.size + '|' + st.mtimeMs).digest('hex').slice(0, 24);
+  const out = path.join(dataDir(), 'transcode', key + '.wav');
+  if (fs.existsSync(out) && fs.statSync(out).size > 44) {
+    return { ok: true, url: fileUrl(out), codec: info.codec, cached: true, direct: false };
+  }
+  try {
+    const t0 = Date.now();
+    await transcodeToPcm(exe, file, out);
+    return { ok: true, url: fileUrl(out), codec: info.codec, ms: Date.now() - t0, direct: false };
+  } catch (err) {
+    return { ok: true, url: orig, direct: true, warning: String(err) };
+  }
 });
 
 ipcMain.handle('shell:openPath', (e, p) => { try { shell.showItemInFolder(p); } catch (err) {} });

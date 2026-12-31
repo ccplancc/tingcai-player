@@ -13,7 +13,7 @@ ELECTRON_DIST = os.path.join(SRC, 'node_modules', 'electron', 'dist')
 PNG_DIR = os.path.join(ROOT, 'work', 'tingcai_brand_pack', '各尺寸PNG')
 DIST = os.path.join(ROOT, 'dist', 'yunx_new')
 APP_DIR = os.path.join(DIST, 'resources', 'app')
-ZIP_PATH = os.path.join(ROOT, '听彩_星虹夜色版_v1.1.1.zip')
+ZIP_PATH = os.path.join(ROOT, '听彩_星虹夜色版_v1.1.2.zip')
 
 sys.path.insert(0, os.path.join(ROOT, 'work'))
 from icon_patch import pe_layout, walk_entries
@@ -69,8 +69,8 @@ def patch_version_info(d, base, r2o):
         'LegalCopyright': 'Copyright (C) 云谷大叔. All rights reserved.',
         'OriginalFilename': '听彩.exe',
         'ProductName': '听彩',
-        'FileVersion': '1.1.1.0',
-        'ProductVersion': '1.1.1.0',
+        'FileVersion': '1.1.2.0',
+        'ProductVersion': '1.1.2.0',
     }
     count = 0
     for path, _data, de, drva, dsz in walk_entries(d, base, base):
@@ -151,7 +151,7 @@ def prepare_app():
             shutil.copy2(s, t)
     os.makedirs(APP_DIR, exist_ok=True)
     # 应用代码
-    for name in ('main.js', 'preload.js', 'package.json', 'src', 'assets', 'icons'):
+    for name in ('main.js', 'preload.js', 'package.json', 'src', 'assets', 'icons', 'bin'):
         s = os.path.join(SRC, name)
         t = os.path.join(APP_DIR, name)
         if os.path.isdir(s):
@@ -221,7 +221,7 @@ def write_assoc_vbs():
 
 
 def write_readme():
-    txt = """听彩 · 高品质智能音乐播放器 v1.1.1（星虹夜色）
+    txt = """听彩 · 高品质智能音乐播放器 v1.1.2（星虹夜色）
 我听见了旋律的色彩
 作者：云谷大叔    发行者：云谷子
 ================================================
@@ -262,6 +262,9 @@ def write_readme():
     格式并启用专属星虹图标；命令行运行 cscript file_assoc.vbs unset 可取消关联。
 12. 治愈系留白：顶栏显示作者「云谷大叔」与版本号，并在顶栏与歌词区/空列表的留白处
     随机缓慢浮动治愈系短文案；播放歌词出现后自动让位，不干扰阅读。
+13. DTS 与非常规编码兼容：自动识别伪装成 PCM WAV 头的 DTS 6.1 等压缩码流，首次播放时
+    通过内置解码组件转为立体声 PCM 并缓存到 %APPDATA%\听彩\tingcai\transcode，避免杂音；
+    解码组件按需解压到 %APPDATA%\听彩\tingcai\bin，不改动原始音频文件。
 
 三、技术说明
 本版为完全重写的 Electron 33 + Web Audio 架构，不再依赖原酷狗内核与任何在线服务账号。
