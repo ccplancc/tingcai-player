@@ -52,8 +52,16 @@
   function loadStore() {
     return window.yunx.storeGet().then(function (s) {
       store = s || {};
-      document.body.classList.toggle('skin-classic', store.skin === 'classic');
-      document.body.classList.toggle('skin-jade', store.skin !== 'classic');
+      // 星虹夜色品牌升级：旧安装默认切换到新皮肤，用户仍可手动切回
+      if (!store.skinMigrated) {
+        if (store.skin === 'jade' || store.skin === 'classic') store.skin = 'starlight';
+        store.skinMigrated = true;
+        window.yunx.storeSet({ skin: store.skin, skinMigrated: true });
+      }
+      var sk = store.skin || 'starlight';
+      ['starlight', 'jade', 'classic'].forEach(function (n) {
+        document.body.classList.toggle('skin-' + n, sk === n);
+      });
       window.YunxEffects.init(audio, store.soundStudio);
       audio.setVolume(store.volume == null ? 0.7 : store.volume);
       document.getElementById('pbVolume').value = Math.round(audio.volume * 100);
@@ -452,11 +460,12 @@
       });
     };
     document.getElementById('btnSkin').onclick = function () {
-      var cur = store.skin === 'classic' ? 'jade' : 'classic';
+      var order = ['starlight', 'jade', 'classic'];
+      var names = { starlight: '星虹夜色', jade: '墨玉青玉', classic: '经典深黑' };
+      var cur = order[(order.indexOf(store.skin || 'starlight') + 1) % order.length];
       saveStore({ skin: cur });
-      document.body.classList.toggle('skin-classic', cur === 'classic');
-      document.body.classList.toggle('skin-jade', cur === 'jade');
-      toast(cur === 'jade' ? '已切换：墨玉青玉' : '已切换：经典深黑');
+      order.forEach(function (n) { document.body.classList.toggle('skin-' + n, cur === n); });
+      toast('已切换：' + names[cur]);
     };
     document.getElementById('btnLyricSearch').onclick = function () { window.YunxLyrics.openSearch(); };
     document.getElementById('btnEq').onclick = function () { window.YunxEffects.open(); };

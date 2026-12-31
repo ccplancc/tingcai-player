@@ -59,8 +59,9 @@
     var expanded = document.getElementById('lyricPanel').classList.contains('expanded');
     var jade = document.body.classList.contains('skin-jade');
     var sch = MOOD_SCHEMES[mood] || null;
-    var accent = sch ? sch.rgb : (jade ? '111, 211, 194' : '79, 195, 247');
-    var accent2 = sch ? sch.rgb2 : (jade ? '164, 232, 220' : '146, 220, 255');
+    var rainbow = !sch && document.body.classList.contains('skin-starlight');
+    var accent = sch ? sch.rgb : (rainbow ? '180, 151, 255' : (jade ? '111, 211, 194' : '79, 195, 247'));
+    var accent2 = sch ? sch.rgb2 : (rainbow ? '255, 160, 200' : (jade ? '164, 232, 220' : '146, 220, 255'));
     var gain = sch ? sch.gain : 1;
     var decay = sch ? sch.decay : 0.88;
     var glowK = sch ? sch.glow : 0.16;
@@ -110,10 +111,19 @@
       var bh = Math.max(2, levels[k] * maxH);
       var x = 12 + k * (barW + barGap);
       var a = (0.12 + Math.min(0.72, levels[k] * 0.9)) * (expanded ? 0.68 : 1);
-      var bg = ctx2d.createLinearGradient(0, baseY, 0, baseY - bh);
-      bg.addColorStop(0, 'rgba(' + accent + ',' + (a * 0.25).toFixed(3) + ')');
-      bg.addColorStop(1, 'rgba(' + accent2 + ',' + a.toFixed(3) + ')');
-      ctx2d.fillStyle = bg;
+      if (rainbow) {
+        var hue = 345 + (k / Math.max(1, count - 1)) * 265; // 红→橙→黄→绿→青→蓝→紫
+        hue = hue % 360;
+        var bg2 = ctx2d.createLinearGradient(0, baseY, 0, baseY - bh);
+        bg2.addColorStop(0, 'hsla(' + hue + ',92%,60%,' + (a * 0.25).toFixed(3) + ')');
+        bg2.addColorStop(1, 'hsla(' + hue + ',98%,68%,' + a.toFixed(3) + ')');
+        ctx2d.fillStyle = bg2;
+      } else {
+        var bg = ctx2d.createLinearGradient(0, baseY, 0, baseY - bh);
+        bg.addColorStop(0, 'rgba(' + accent + ',' + (a * 0.25).toFixed(3) + ')');
+        bg.addColorStop(1, 'rgba(' + accent2 + ',' + a.toFixed(3) + ')');
+        ctx2d.fillStyle = bg;
+      }
       ctx2d.fillRect(x, baseY - bh, barW, bh);
     }
     // 空灵方案：星尘微光

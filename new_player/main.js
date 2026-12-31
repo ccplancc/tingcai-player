@@ -199,7 +199,7 @@ function createWindow() {
     height: 700,
     minWidth: 920,
     minHeight: 600,
-    title: '听彩 · 我听见了音乐的色彩',
+    title: '听彩 · 我听见了旋律的色彩',
     icon: path.join(__dirname, 'icons', 'app.ico'),
     backgroundColor: '#181b22',
     show: false,

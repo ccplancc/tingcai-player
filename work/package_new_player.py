@@ -10,10 +10,10 @@ from PIL import Image
 ROOT = r'C:\Users\Administrator\WorkBuddy\2026-12-22-08-30-57'
 SRC = os.path.join(ROOT, 'new_player')
 ELECTRON_DIST = os.path.join(SRC, 'node_modules', 'electron', 'dist')
-PNG_DIR = os.path.join(ROOT, 'work', 'new_ui_pack', '云享畅听_交付包', '01_墨玉图标方案', '03_PNG预览图')
+PNG_DIR = os.path.join(ROOT, 'work', 'tingcai_brand_pack', '各尺寸PNG')
 DIST = os.path.join(ROOT, 'dist', 'yunx_new')
 APP_DIR = os.path.join(DIST, 'resources', 'app')
-ZIP_PATH = os.path.join(ROOT, '听彩_高品质智能音乐播放器_v1.0.0.zip')
+ZIP_PATH = os.path.join(ROOT, '听彩_星虹夜色版_v1.1.0.zip')
 
 sys.path.insert(0, os.path.join(ROOT, 'work'))
 from icon_patch import pe_layout, walk_entries
@@ -23,7 +23,7 @@ FORMATS = ['MP3', 'FLAC', 'WAV', 'APE', 'M4A', 'AAC', 'OGG', 'WMA']
 
 def make_dib_electron(size, target_len):
     """生成 electron.exe 的 32bpp DIB：40字节头 + BGRA XOR + 1字节/像素 AND 遮罩。"""
-    im = Image.open(os.path.join(PNG_DIR, 'app_%d.png' % size)).convert('RGBA')
+    im = Image.open(os.path.join(PNG_DIR, 'icon_%d.png' % size)).convert('RGBA')
     if im.size != (size, size):
         im = im.resize((size, size), Image.LANCZOS)
     w, h = im.size
@@ -45,9 +45,9 @@ def make_dib_electron(size, target_len):
 
 
 def make_png256(target_len):
-    raw = open(os.path.join(PNG_DIR, 'app_256.png'), 'rb').read()
+    raw = open(os.path.join(PNG_DIR, 'icon_256.png'), 'rb').read()
     if len(raw) > target_len:
-        im = Image.open(os.path.join(PNG_DIR, 'app_256.png')).convert('RGBA')
+        im = Image.open(os.path.join(PNG_DIR, 'icon_256.png')).convert('RGBA')
         for colors in (128, 96, 64, 48, 32):
             q = im.quantize(colors=colors, method=Image.Quantize.FASTOCTREE,
                             dither=Image.Dither.FLOYDSTEINBERG)
@@ -69,8 +69,8 @@ def patch_version_info(d, base, r2o):
         'LegalCopyright': 'Copyright (C) 云谷子. All rights reserved.',
         'OriginalFilename': '听彩.exe',
         'ProductName': '听彩',
-        'FileVersion': '1.0.0.0',
-        'ProductVersion': '1.0.0.0',
+        'FileVersion': '1.1.0.0',
+        'ProductVersion': '1.1.0.0',
     }
     count = 0
     for path, _data, de, drva, dsz in walk_entries(d, base, base):
@@ -203,7 +203,7 @@ def write_assoc_vbs():
         "        sh.RegDelete key & \"DefaultIcon\\\"",
         "        sh.RegDelete key",
         "    Else",
-        "        icoPath = fso.BuildPath(appDir, \"icons\\云享畅听_\" & ext & \".ico\")",
+        "        icoPath = fso.BuildPath(appDir, \"icons\\听彩_\" & ext & \".ico\")",
         "        sh.RegWrite key, \"听彩 \" & ext & \" 音频\", \"REG_SZ\"",
         "        sh.RegWrite key & \"DefaultIcon\\\", icoPath & \",0\", \"REG_SZ\"",
         "        sh.RegWrite key & \"shell\\open\\command\\\", \"\"\"\" & exePath & \"\"\" \"\"%1\"\"\", \"REG_SZ\"",
@@ -221,9 +221,9 @@ def write_assoc_vbs():
 
 
 def write_readme():
-    txt = """听彩 · 高品质智能音乐播放器 v1.0.0
-我听见了音乐的色彩
-====================================
+    txt = """听彩 · 高品质智能音乐播放器 v1.1.0（星虹夜色）
+我听见了旋律的色彩
+===========================================
 
 一、启动
 双击「听彩.exe」即可运行，无需安装、无需账号、不依赖任何停服服务。
@@ -253,14 +253,16 @@ def write_readme():
 8. 31 段均衡器 + 23 个平铺音效：每个音效独立线稿图示，无下拉轴，含均衡预设与前置增益。
 9. 音乐标签与折叠收纳：侧栏「颜色心情」「音乐类型」「工具」（音效中心、标签管理）
    均默认折叠收纳，点击分组标题展开；心情单选、类型多选/自定义，支持筛选与批量打标。
-10. 双皮肤：右上角「皮肤切换」在「墨玉青玉」与「经典深黑」间切换，自动记忆。
+10. 全新星虹夜色品牌 UI：深紫星夜底色、彩虹手写标语「我听见了旋律的色彩」、彩虹顶栏细线与高亮歌词；
+    无颜色标签时频谱呈彩虹律动，打标后切换为对应心情方案。右上角「皮肤切换」可在
+    「星虹夜色 / 墨玉青玉 / 经典深黑」三套皮肤间手动切换并自动记忆。
 11. 音频格式关联：双击 file_assoc.vbs 关联 MP3/FLAC/WAV/APE/M4A/AAC/OGG/WMA 共 8 种
-    格式并启用专属墨玉图标；命令行运行 cscript file_assoc.vbs unset 可取消关联。
+    格式并启用专属星虹图标；命令行运行 cscript file_assoc.vbs unset 可取消关联。
 
 三、技术说明
 本版为完全重写的 Electron 33 + Web Audio 架构，不再依赖原酷狗内核与任何在线服务账号。
 歌词与封面联网检索为可选增强能力，离线播放、标签、音效、歌词导入与同步均可完整使用。
-窗口标题固定为「听彩 · 我听见了音乐的色彩」，不会被歌曲元数据改写。
+窗口标题固定为「听彩 · 我听见了旋律的色彩」，不会被歌曲元数据改写。
 版本记录与迭代历史见 GitHub 仓库 CHANGELOG.md。
 """
     open(os.path.join(DIST, '使用说明.txt'), 'wb').write(txt.encode('utf-8'))
