@@ -71,9 +71,15 @@
     this.preamp.connect(this.ctx.destination);
   };
 
-  AudioEngine.prototype.load = function (src) {
+  AudioEngine.prototype.load = function (src, startMs) {
     this.initGraph();
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    var self = this;
+    this.el.onloadedmetadata = function () {
+      if (startMs > 0) {
+        try { self.el.currentTime = Math.min(startMs / 1000, Math.max(0, (self.el.duration || 0) - 0.05)); } catch (e) {}
+      }
+    };
     this.el.src = src;
     this.el.load();
   };

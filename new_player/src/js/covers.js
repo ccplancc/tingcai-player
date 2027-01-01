@@ -29,44 +29,45 @@
   }
 
   var running = false;
-  /** 自动为缺失封面补全：并发 2，单次最多 14 个，结果写入 store 缓存 */
-  async function autoMatch(kind, songs, store, saveStore, onUpdate) {
-    if (running || !songs || !songs.length) return 0;
+  /** 自动为缺失封面补全；opts.force=true 时手动重新匹配已有缓存，opts.names 限定当前视图 */
+  async function autoMatch(kind, songs, store, saveStore, onUpdate, opts) {
+    opts = opts || {};
+    if (running || !songs || !songs.length) return { added: 0, updated: 0, failed: 0 };
     var mapName = kind === 'artist' ? 'artistCovers' : 'albumCovers';
     var map = Object.assign({}, store[mapName] || {});
+    var names = opts.names ? new Set(opts.names) : null;
     var groups = {};
     songs.forEach(function (s) {
       var key = kind === 'artist' ? artistKey(s) : albumKey(s);
       if (!key || key === '未知歌手' || key === '未知专辑') return;
-      // 歌手卡片优先使用歌手肖像，因此即使曲目有内嵌封面也继续关联肖像；
-      // 专辑卡片则优先内嵌/同目录封面，缺失才联网关联。
-      var priority = kind === 'artist' ? toUrl((store.artistCovers || {})[key]) : coverOf(s, store, kind);
-      if (priority || map[key]) return;
+      if (names && !names.has(key)) return;
+      var priority = kind === 'artist' ? toUrl(map[key]) : coverOf(s, store, kind);
+      if (!opts.force && (priority || map[key])) return;
       if (!groups[key]) groups[key] = { name: key, artist: artistsOf(s)[0] || '', sample: s };
     });
-    var keys = Object.keys(groups).slice(0, 14);
-    if (!keys.length) return 0;
+    var keys = Object.keys(groups).slice(0, opts.max || 14);
+    if (!keys.length) return { added: 0, updated: 0, failed: 0 };
     running = true;
-    var done = 0;
+    var res = { added: 0, updated: 0, failed: 0 };
     var queue = keys.slice();
     async function worker() {
       while (queue.length) {
         var k = queue.shift();
         var g = groups[k];
         try {
-          var r = await window.yunx.coversSmart(kind, g.name, kind === 'artist' ? '' : g.artist);
+          var r = await window.yunx.coversSmart(kind, g.name, kind === 'artist' ? '' : g.artist, !!opts.force);
           if (r && r.ok && r.path) {
+            if (map[k]) res.updated++; else res.added++;
             map[k] = r.path;
-            done++;
             saveStore((function () { var p = {}; p[mapName] = map; return p; })());
             if (onUpdate) onUpdate();
-          }
-        } catch (e) {}
+          } else res.failed++;
+        } catch (e) { res.failed++; }
       }
     }
     await Promise.all([worker(), worker()]);
     running = false;
-    return done;
+    return res;
   }
 
   global.YunxCovers = {

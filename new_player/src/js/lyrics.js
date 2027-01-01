@@ -140,18 +140,18 @@
     });
   }
 
-  /** 基于歌曲文件元数据自动关联歌词：内嵌 → 本地 → 四源智能评分 → 可选 AI 校验 */
-  function autoMatch(song, ai, silent) {
+  /** 基于歌曲文件元数据自动关联歌词：本地缓存 → 内嵌 → 四源智能评分 */
+  function autoMatch(song, silent, force) {
     song = song || state.song;
     if (!song) return Promise.resolve({ ok: false, reason: '未选择歌曲' });
-    return window.yunx.lyricsAutoMatch(song, ai).then(function (r) {
+    return window.yunx.lyricsAutoMatch(song, !!force).then(function (r) {
       if (!r || !r.ok) {
         if (!silent && global.YunxApp && YunxApp.toast) YunxApp.toast((r && r.reason) || '未匹配到合适歌词');
         return r;
       }
       if (state.song && keyOf(state.song) === keyOf(song)) applySaved(r.text);
       if (!silent && global.YunxApp && YunxApp.toast) {
-        var tag = r.cached ? '本地已存' : (r.engine === 'AI 语义校验' ? 'AI 校验' : '智能匹配');
+        var tag = r.cached ? '本地已存' : (r.engine || '本地智能匹配');
         YunxApp.toast(tag + '：' + r.source + ' · 契合度 ' + r.score + '%');
       }
       return r;
@@ -179,7 +179,7 @@
       '<div class="lm-search"><input id="lmQuery" value="' + esc(q) + '" placeholder="歌名 / 歌手"><button id="lmDo">搜索</button></div>',
       '<div id="lmResults" class="lm-results"><p class="lm-tip">自动整合酷狗、开放曲库、网易云音乐与 QQ 音乐，按歌名/歌手/时长/歌词质量智能评分；也可导入 .lrc 或粘贴。</p></div>',
       '<textarea id="lmText" spellcheck="false" placeholder="[00:00.00] 在此粘贴 LRC 歌词…">' + esc(state.text) + '</textarea>',
-      '<div class="lm-tools"><button id="lmAuto" class="lm-btn">AI 智能匹配</button><button id="lmAiCfg" class="lm-btn">AI 设置</button><label class="lm-btn">导入 .lrc<input id="lmPick" type="file" accept=".lrc,.txt" hidden></label><button id="lmClear" class="lm-btn">清空</button><span id="lmMsg" class="lm-msg"></span></div>',
+      '<div class="lm-tools"><button id="lmAuto" class="lm-btn">重新匹配歌词</button><label class="lm-btn">导入 .lrc<input id="lmPick" type="file" accept=".lrc,.txt" hidden></label><button id="lmClear" class="lm-btn">清空</button><span id="lmMsg" class="lm-msg"></span></div>',
       '</div>',
       '<div class="modal-ft"><button id="lmSave" class="primary">保存并同步</button><button id="lmCancel">取消</button></div>',
       '</div>'
@@ -222,43 +222,14 @@
         loadResults([].concat(r[0] || [], r[1] || [], r[2] || [], r[3] || []));
       });
     }
-    function openAiConfig() {
-      window.yunx.storeGet().then(function (st) {
-        var ai = (st && st.ai) || {};
-        root.innerHTML = [
-          '<div class="modal-box">',
-          '<div class="modal-hd"><b>AI 语义校验设置</b><button id="aiClose" class="modal-x">×</button></div>',
-          '<div class="modal-bd">',
-          '<p class="lm-tip">不配置也可使用本地智能评分自动关联歌词；填写兼容 OpenAI 的接口后，可让模型在多个候选歌词中复核选择最准确的一条（可选，密钥仅保存在本机）。</p>',
-          '<label class="ai-field">接口地址<input id="aiBase" value="' + esc(ai.baseUrl || '') + '" placeholder="https://api.example.com/v1"></label>',
-          '<label class="ai-field">模型名称<input id="aiModel" value="' + esc(ai.model || '') + '" placeholder="gpt-4o-mini / deepseek-chat"></label>',
-          '<label class="ai-field">密钥<input id="aiKey" type="password" value="' + esc(ai.apiKey || '') + '" placeholder="sk-..."></label>',
-          '</div>',
-          '<div class="modal-ft"><button id="aiSave" class="primary">保存</button><button id="aiBack">返回</button></div>',
-          '</div>'
-        ].join('');
-        document.getElementById('aiClose').onclick = openSearch;
-        document.getElementById('aiBack').onclick = openSearch;
-        document.getElementById('aiSave').onclick = function () {
-          window.yunx.storeSet({ ai: {
-            baseUrl: document.getElementById('aiBase').value.trim(),
-            model: document.getElementById('aiModel').value.trim(),
-            apiKey: document.getElementById('aiKey').value.trim()
-          } }).then(function () { openSearch(); if (global.YunxApp) YunxApp.toast('AI 设置已保存'); });
-        };
-      });
-    }
     document.getElementById('lmAuto').onclick = function () {
       var mySong = song;
       msg('正在自动分析歌曲文件并关联歌词…');
-      window.yunx.storeGet().then(function (st) {
-        return autoMatch(mySong, st && st.ai, true);
-      }).then(function (r) {
+      autoMatch(mySong, true, true).then(function (r) {
         msg(r && r.ok ? ('已同步：' + r.source + ' · 契合度 ' + r.score + '% · ' + r.engine) : ((r && r.reason) || '未找到匹配歌词'));
         if (r && r.ok) document.getElementById('lmText').value = r.text;
       });
     };
-    document.getElementById('lmAiCfg').onclick = openAiConfig;
     document.getElementById('lmClose').onclick = close;
     document.getElementById('lmCancel').onclick = close;
     document.getElementById('lmDo').onclick = doSearch;

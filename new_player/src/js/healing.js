@@ -35,7 +35,7 @@
     '今天也辛苦了，听首歌吧'
   ];
 
-  var lastIdx = -1, topTimer = null, floatTimer = null, lyricEmpty = true;
+  var lastIdx = -1, topTimer = null;
 
   function pick() {
     var i = Math.floor(Math.random() * QUOTES.length);
@@ -55,40 +55,12 @@
     }, 420);
   }
 
-  function spawnFloat() {
-    var layer = document.getElementById('healingLayer');
-    if (!layer || !lyricEmpty) return;
-    if (layer.children.length >= 3) return;
-    var el = document.createElement('div');
-    el.className = 'healing-float' + (Math.random() < 0.35 ? ' rainbow' : '');
-    el.textContent = pick();
-    el.style.left = (8 + Math.random() * 44) + '%';
-    el.style.top = (26 + Math.random() * 58) + '%';
-    el.style.fontSize = (11 + Math.floor(Math.random() * 3)) + 'px';
-    el.style.animationDuration = (12 + Math.floor(Math.random() * 6)) + 's';
-    layer.appendChild(el);
-    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 19000);
-  }
-
-  function setLyricEmpty(empty) {
-    lyricEmpty = !!empty;
-    var layer = document.getElementById('healingLayer');
-    if (!layer) return;
-    if (!lyricEmpty) {
-      layer.innerHTML = '';
-    } else if (!layer.children.length) {
-      spawnFloat();
-      setTimeout(spawnFloat, 2400);
-    }
-  }
+  function setLyricEmpty() {}
 
   function init() {
     var txt = document.getElementById('topQuoteText');
     if (txt) txt.textContent = pick();
-    spawnFloat();
-    setTimeout(spawnFloat, 2600);
     topTimer = setInterval(topTick, 9500);
-    floatTimer = setInterval(spawnFloat, 6200);
   }
 
   global.YunxHealing = {

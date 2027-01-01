@@ -7,10 +7,15 @@ const zlib = require('zlib');
 const { spawn } = require('child_process');
 const { loadMusicMetadata } = require('music-metadata');
 const crypto = require('crypto');
+const os = require('os');
 app.commandLine.appendSwitch('lang', 'zh-CN');
+// CPU 独占配套：禁止 Chromium 在后台/最小化时降频节流音频线程
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 // 从旧版「云享畅听」迁移曲库、标签、歌词与封面缓存到「听彩」
-const USERDATA = path.join(app.getPath('appData'), '听彩');
+const USERDATA = process.env.TINGCAI_DEV_DATA || path.join(app.getPath('appData'), '听彩');
 const OLD_USERDATA = path.join(app.getPath('appData'), '云享畅听');
 if (!fs.existsSync(path.join(USERDATA, 'tingcai', 'store.json')) &&
     fs.existsSync(path.join(OLD_USERDATA, 'yunx', 'store.json'))) {
@@ -33,7 +38,8 @@ function meaningful(v) {
   return s;
 }
 function deriveFromName(file) {
-  const base = path.basename(file, path.extname(file)).trim();
+  let base = path.basename(file, path.extname(file)).trim();
+  base = base.replace(/^\d{1,3}\s*[-._、]?\s*/, '').trim() || base;
   const m = /^(.+?)\s*[-—–]\s*(.+)$/.exec(base);
   let artist = '', title = base;
   if (m) {
@@ -42,6 +48,23 @@ function deriveFromName(file) {
     title = m[2].trim();
   }
   return { artist, title };
+}
+
+// 标签缺失或乱码时，从父目录名推断歌手（如 K:\单曲\程响\xxx.mp3）
+function guessArtistFromPath(file) {
+  const bad = /(DTS|CD\d|WAV|CUE|母带|合集|精选|发烧|经典|珍藏|纪念|无损|豪华|原音|监听|\[|\]|《|》|^\d+$)/i;
+  let dir = path.dirname(file);
+  for (let i = 0; i < 6; i++) {
+    const name = path.basename(dir).trim();
+    const parent = path.dirname(dir);
+    if (!name || bad.test(name)) { if (parent === dir) break; dir = parent; continue; }
+    const m = /^([^—–\-]{2,14})\s*[-—–]\s*/.exec(name);
+    const cand = m ? m[1].trim() : name;
+    if (/[\u4e00-\u9fffA-Za-z]/.test(cand) && cand.length <= 14 && !/^\d/.test(cand)) return cand;
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return '';
 }
 
 const AUDIO_EXT = new Set([
@@ -101,29 +124,6 @@ function httpGet(url, timeout = 8000, extraHeaders = {}) {
   });
 }
 
-function httpPostJson(url, payload, headers = {}, timeout = 9000) {
-  return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    const mod = u.protocol === 'https:' ? https : http;
-    const body = Buffer.from(JSON.stringify(payload), 'utf8');
-    const req = mod.request(u, {
-      method: 'POST',
-      headers: Object.assign({
-        'Content-Type': 'application/json',
-        'Content-Length': body.length
-      }, headers)
-    }, res => {
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
-    });
-    req.setTimeout(timeout, () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-    req.write(body);
-    req.end();
-  });
-}
-
 function httpGetBuffer(url, timeout = 8000, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
     const mod = url.startsWith('https:') ? https : http;
@@ -171,12 +171,19 @@ function findLocalCover(dir, artist, album) {
 }
 
 async function walkFolders(folders) {
+  const seen = new Set();
   const out = [];
+  const add = p => {
+    const k = path.resolve(p).toLowerCase();
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(path.resolve(p));
+  };
   for (const root of folders) {
     if (!root || !fs.existsSync(root)) continue;
     const stat = fs.statSync(root);
     if (stat.isFile()) {
-      if (AUDIO_EXT.has(path.extname(root).toLowerCase())) out.push(root);
+      if (AUDIO_EXT.has(path.extname(root).toLowerCase())) add(root);
       continue;
     }
     const stack = [root];
@@ -188,7 +195,7 @@ async function walkFolders(folders) {
         const p = path.join(dir, e.name);
         if (e.isDirectory()) {
           if (!/^(System Volume Information|\$RECYCLE.BIN|node_modules|\.git)$/i.test(e.name)) stack.push(p);
-        } else if (AUDIO_EXT.has(path.extname(e.name).toLowerCase())) out.push(p);
+        } else if (AUDIO_EXT.has(path.extname(e.name).toLowerCase())) add(p);
       }
     }
   }
@@ -205,6 +212,7 @@ function createWindow() {
     icon: path.join(__dirname, 'icons', 'app.ico'),
     backgroundColor: '#181b22',
     show: false,
+    frame: false, // 去掉 Windows 原生白色标题栏，使用深色自绘顶栏
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -235,6 +243,7 @@ else {
     Menu.setApplicationMenu(null);
     trace('ready');
     createWindow();
+    if (readStore().cpuExclusive) applyCpuExclusive(true);
   });
 }
 
@@ -244,6 +253,98 @@ ipcMain.handle('store:set', (e, patch) => {
   Object.assign(s, patch || {});
   writeStore(s);
   return s;
+});
+
+// ===== CPU 独占（复刻酷狗 HiFi 低延迟播放：高优先级 + 核心亲和 + 禁止后台节流） =====
+let cpuExclusiveState = null;
+function applyCpuExclusive(on) {
+  const nc = Math.max(1, Math.min(os.cpus().length || 1, 62));
+  const fullMask = (1n << BigInt(nc)) - 1n;
+  const mask = on && nc > 1 ? fullMask & ~1n : fullMask; // 独占时保留 CPU0 给系统中断
+  const priority = on ? 'High' : 'Normal';
+  const cmd = "$ErrorActionPreference='Stop';" +
+    "$p=Get-Process -Id " + process.pid + ";" +
+    "$p.PriorityClass='" + priority + "';" +
+    "$p.ProcessorAffinity=[Int64]" + mask.toString() + ";" +
+    "Write-Output ($p.PriorityClass.ToString() + '|' + $p.ProcessorAffinity.ToString())";
+  return new Promise((resolve) => {
+    try {
+      const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', cmd],
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '', err = '';
+      child.stdout.on('data', d => out += d.toString());
+      child.stderr.on('data', d => err += d.toString());
+      child.on('close', code => {
+        if (code === 0) {
+          cpuExclusiveState = { on: !!on, priority, cores: nc, mask: mask.toString() };
+          resolve({ ok: true, on: !!on, priority, cores: nc, mask: mask.toString() });
+        } else resolve({ ok: false, reason: (err || out).trim().slice(0, 200) });
+      });
+      child.on('error', e => resolve({ ok: false, reason: String(e) }));
+    } catch (e) { resolve({ ok: false, reason: String(e) }); }
+  });
+}
+ipcMain.handle('cpu:exclusive', async (e, on) => {
+  const r = await applyCpuExclusive(!!on);
+  if (r.ok) writeStore(Object.assign(readStore(), { cpuExclusive: !!on }));
+  return r;
+});
+ipcMain.handle('cpu:status', () => cpuExclusiveState);
+
+// ===== 音频格式关联（沿用便携包内置 file_assoc.vbs，仅写 HKCU，无需管理员） =====
+const { TextDecoder } = require('util');
+const gbkDecoder = new TextDecoder('gbk');
+function runAssoc(action) {
+  const vbs = [path.join(__dirname, 'file_assoc.vbs'), path.join(__dirname, '..', '..', 'file_assoc.vbs')]
+    .find(p => fs.existsSync(p)) || '';
+  if (!vbs) return Promise.resolve({ ok: false, reason: '未找到 file_assoc.vbs' });
+  return new Promise((resolve) => {
+    try {
+      const child = spawn('cscript.exe', ['//Nologo', vbs, action, '', process.execPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '', err = '';
+      child.stdout.on('data', d => out += gbkDecoder.decode(d));
+      child.stderr.on('data', d => err += gbkDecoder.decode(d));
+      child.on('close', code => resolve({ ok: code === 0, output: (out || err).trim().slice(0, 300) }));
+      child.on('error', e => resolve({ ok: false, reason: String(e) }));
+    } catch (e) { resolve({ ok: false, reason: String(e) }); }
+  });
+}
+ipcMain.handle('file:assoc', async (e, action) => {
+  if (action === 'check') {
+    return new Promise((resolve) => {
+      try {
+        const cmd = "$v=(Get-ItemProperty 'HKCU:\\Software\\Classes\\.mp3' -ErrorAction SilentlyContinue).'(default)';Write-Output $v";
+        const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', cmd],
+          { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        let out = '';
+        child.stdout.on('data', d => out += d.toString());
+        child.on('close', () => resolve({ ok: true, associated: /^tingcai\.mp3$/i.test(out.trim()) }));
+        child.on('error', () => resolve({ ok: true, associated: false }));
+      } catch (err) { resolve({ ok: true, associated: false }); }
+    });
+  }
+  if (action === 'unset') {
+    // Windows 会为扩展名键自动生成 OpenWithProgids 子键，导致 VBS 直接删键失败；
+    // 取消关联时用 PowerShell 精确删除默认值与听彩 ProgID，不影响其他打开方式。
+    const exts = ['mp3', 'flac', 'wav', 'ape', 'm4a', 'aac', 'ogg', 'wma'];
+    const cmds = exts.map(e =>
+      "$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\\Classes\\." + e + "',$true);" +
+      "if($k){$k.DeleteValue('',$false);$k.Close()};" +
+      "Remove-Item -Path 'HKCU:\\Software\\Classes\\tingcai." + e + "' -Recurse -Force -ErrorAction SilentlyContinue"
+    );
+    const cmd = "$ErrorActionPreference='SilentlyContinue';" + cmds.join(';') + ";Write-Output 'OK'";
+    return new Promise((resolve) => {
+      try {
+        const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', cmd],
+          { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        let out = '';
+        child.stdout.on('data', d => out += d.toString());
+        child.on('close', code => resolve({ ok: code === 0, output: out.trim() || 'OK' }));
+        child.on('error', e => resolve({ ok: false, reason: String(e) }));
+      } catch (e) { resolve({ ok: false, reason: String(e) }); }
+    });
+  }
+  return runAssoc('set');
 });
 
 ipcMain.handle('dialog:folders', async () => {
@@ -262,9 +363,134 @@ ipcMain.handle('dialog:lrc', async () => {
   return r.canceled ? null : fs.readFileSync(r.filePaths[0], 'utf8');
 });
 
+// ===== CUE 整轨分曲解析 =====
+function decodeCue(buf) {
+  if (buf.length >= 3 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) return buf.toString('utf8').slice(1);
+  const u8 = buf.toString('utf8');
+  if (!u8.includes('\uFFFD')) return u8;
+  try { return new TextDecoder('gbk').decode(buf); } catch (e) {}
+  return buf.toString('latin1');
+}
+function tidyPerformer(s) {
+  const v = meaningful(s);
+  if (!v) return '';
+  const half = Math.floor(v.length / 2);
+  if (v.length >= 4 && v.length % 2 === 0 && v.slice(0, half) === v.slice(half)) return v.slice(0, half);
+  return v;
+}
+function cueTimeMs(str) {
+  const m = /^(\d+):(\d{1,2}):(\d{1,2})$/.exec(String(str || '').trim());
+  if (!m) return 0;
+  return ((Number(m[1]) * 60 + Number(m[2])) * 1000) + Math.round(Number(m[3]) / 75 * 1000);
+}
+/** 从标准 PCM WAV 头推算时长与编码参数（music-metadata 对含长静默前导的大 WAV 可能解析不到 duration） */
+function wavInfo(file, fileSize) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(64);
+    const n = fs.readSync(fd, buf, 0, 64, 0);
+    fs.closeSync(fd);
+    if (n < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return {};
+    const byteRate = buf.readUInt32LE(28);
+    if (!byteRate) return {};
+    let dataSize = 0;
+    let off = 12;
+    while (off + 8 <= n) {
+      const id = buf.toString('ascii', off, off + 4);
+      const sz = buf.readUInt32LE(off + 4);
+      if (id === 'data') { dataSize = sz; break; }
+      off += 8 + sz + (sz % 2);
+    }
+    if (!dataSize) dataSize = Math.max(0, (fileSize || fs.statSync(file).size) - 44);
+    return {
+      duration: Math.round(dataSize / byteRate * 1000),
+      sampleRate: buf.readUInt32LE(24),
+      bitsPerSample: buf.readUInt16LE(34),
+      bitrate: Math.round(byteRate * 8)
+    };
+  } catch (err) { return {}; }
+}
+function resolveCueFile(cuePath, ref) {
+  if (!ref) return '';
+  const dir = path.dirname(cuePath);
+  const p = path.resolve(dir, ref);
+  if (fs.existsSync(p)) return p;
+  try {
+    const hit = fs.readdirSync(dir).find(x => x.toLowerCase() === path.basename(ref).toLowerCase());
+    if (hit) return path.join(dir, hit);
+  } catch (e) {}
+  return '';
+}
+function parseCue(cuePath) {
+  let text;
+  try { text = decodeCue(fs.readFileSync(cuePath)); } catch (e) { return null; }
+  let albumTitle = '', albumPerformer = '', fileRef = '', tracks = [], cur = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    let m;
+    if ((m = /^FILE\s+"?([^"]+?)"?\s+(?:WAVE|WAV|MP3|FLAC|APE|AAC|AIFF|BINARY|PCM)\b/i.exec(line))) {
+      fileRef = m[1].trim(); continue;
+    }
+    if ((m = /^TRACK\s+(\d+)\s+(?:AUDIO|MODE\d\/UNKNOWN)/i.exec(line))) {
+      cur = { no: Number(m[1]), title: '', performer: '', startMs: 0, endMs: 0 };
+      tracks.push(cur); continue;
+    }
+    if ((m = /^(TITLE|PERFORMER)\s+"?([^"]+?)"?\s*$/i.exec(line))) {
+      const key = m[1].toLowerCase(), val = m[2].trim();
+      if (cur) { if (key === 'title') cur.title = val; else cur.performer = val; }
+      else { if (key === 'title' && !albumTitle) albumTitle = val; if (key === 'performer' && !albumPerformer) albumPerformer = val; }
+      continue;
+    }
+    if (cur && (m = /^INDEX\s+(\d+)\s+(\d+:\d{1,2}:\d{1,2})/.exec(line))) {
+      const ms = cueTimeMs(m[2]);
+      if (Number(m[1]) === 1 && !cur.startMs) cur.startMs = ms;
+    }
+  }
+  const audioFile = resolveCueFile(cuePath, fileRef);
+  tracks = tracks.filter(t => t.startMs > 0 || t.no === 1);
+  if (!audioFile || !tracks.length) return null;
+  for (let i = 0; i < tracks.length; i++) {
+    tracks[i].endMs = i + 1 < tracks.length ? tracks[i + 1].startMs : 0;
+  }
+  return { cuePath, audioFile, albumTitle, albumPerformer, tracks };
+}
+function walkCueFiles(folders) {
+  const out = new Set();
+  for (const root of folders || []) {
+    if (!root || !fs.existsSync(root)) continue;
+    if (fs.statSync(root).isFile()) {
+      if (path.extname(root).toLowerCase() === '.cue') out.add(path.resolve(root));
+      continue;
+    }
+    const stack = [root];
+    while (stack.length) {
+      const dir = stack.pop();
+      let entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
+      for (const e of entries) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (!/^(System Volume Information|\$RECYCLE.BIN|node_modules|\.git)$/i.test(e.name)) stack.push(p);
+        } else if (path.extname(e.name).toLowerCase() === '.cue') out.add(path.resolve(p));
+      }
+    }
+  }
+  return Array.from(out);
+}
+
 ipcMain.handle('library:scan', async (e, folders) => {
-  const files = await walkFolders(folders || []);
+  const roots = folders || [];
+  const allFiles = await walkFolders(roots);
+  const cues = [];
+  const cueAudio = new Set();
+  for (const cf of walkCueFiles(roots)) {
+    const parsed = parseCue(cf);
+    if (parsed && parsed.tracks.length) { cues.push(parsed); cueAudio.add(parsed.audioFile.toLowerCase()); }
+  }
+  const files = allFiles.filter(f => !cueAudio.has(f.toLowerCase()));
   const songs = [];
+  const metaCache = {};
   const parser = await mm();
   for (const file of files) {
     const d = deriveFromName(file);
@@ -276,9 +502,14 @@ ipcMain.handle('library:scan', async (e, folders) => {
       duration = Math.round((fmt.duration || 0) * 1000);
     } catch (err) {}
     const tagTitle = meaningful(c.title);
-    const tagArtists = (c.artists || []).map(meaningful).filter(Boolean).join('、') || meaningful(c.artist);
+    let tagArtists = (c.artists || []).map(meaningful).filter(Boolean).join('、') || meaningful(c.artist);
+    const pathArtist = guessArtistFromPath(file);
+    // 过滤明显乱码的短大写/数字标签（如 "3LOI"），改用目录名推断
+    if (pathArtist && (!tagArtists || /^[A-Z0-9]{3,6}$/i.test(tagArtists) ||
+        (/^[A-Za-z0-9]{2,8}$/.test(tagArtists) && /[\u4e00-\u9fff]/.test(pathArtist)))) tagArtists = pathArtist;
     let st = {};
     try { st = fs.statSync(file); } catch (err) {}
+    if (!duration) { const w = wavInfo(file, st.size); duration = w.duration || 0; if (w.duration) fmt = Object.assign({}, w, fmt); }
     let cover = '';
     try {
       const pic = c.picture && c.picture[0];
@@ -290,12 +521,13 @@ ipcMain.handle('library:scan', async (e, folders) => {
         cover = cf.replace(/\\/g, '/');
       }
     } catch (err) {}
+    metaCache[file.toLowerCase()] = { c, fmt, duration, cover };
     songs.push({
       id: Buffer.from(file).toString('base64'),
       path: file,
       songName: tagTitle || d.title,
       singerName: tagArtists || d.artist,
-      albumName: meaningful(c.album) || d.artist || '未知专辑',
+      albumName: meaningful(c.album) || d.artist || pathArtist || '未知专辑',
       recordDate: c.year ? String(c.year) : '',
       genre: meaningful(c.genre && c.genre[0]),
       trackNumber: c.track ? String(c.track.no || '') : '',
@@ -321,6 +553,49 @@ ipcMain.handle('library:scan', async (e, folders) => {
       })()
     });
   }
+  // 将 CUE 指向的整轨替换为分曲条目
+  for (const cue of cues) {
+    const info = metaCache[cue.audioFile.toLowerCase()] || {};
+    let st = {};
+    try { st = fs.statSync(cue.audioFile); } catch (err) {}
+    const wav = info.duration ? {} : wavInfo(cue.audioFile, st.size);
+    const fmt = Object.assign({}, wav, info.fmt || {}), c = info.c || {};
+    const dirArtist = guessArtistFromPath(cue.cuePath) || guessArtistFromPath(cue.audioFile);
+    const album = meaningful(cue.albumTitle) || dirArtist || '未知专辑';
+    const cover = info.cover || findLocalCover(path.dirname(cue.cuePath), dirArtist, album);
+    const audioDur = info.duration || wav.duration || 0;
+    cue.tracks.forEach(t => {
+      const endMs = t.endMs || audioDur;
+      songs.push({
+        id: Buffer.from(cue.cuePath + '|' + t.no).toString('base64'),
+        path: cue.audioFile,
+        cue: { file: cue.cuePath, track: t.no, startMs: t.startMs, endMs: endMs },
+        songName: meaningful(t.title) || (String(t.no).padStart(2, '0') + ' 未命名曲目'),
+        singerName: tidyPerformer(t.performer) || tidyPerformer(cue.albumPerformer) || dirArtist || '未知歌手',
+        albumName: album,
+        recordDate: c.year ? String(c.year) : '',
+        genre: meaningful(c.genre && c.genre[0]),
+        trackNumber: String(t.no).padStart(2, '0'),
+        duration: Math.max(0, endMs - t.startMs),
+        sampleRate: fmt.sampleRate || 0,
+        bitsPerSample: fmt.bitsPerSample || 0,
+        bitrate: fmt.bitrate || 0,
+        codec: fmt.codec || '',
+        container: fmt.container || '',
+        lossless: !!fmt.lossless,
+        size: st.size || 0,
+        mtime: st.mtimeMs || 0,
+        cover: cover,
+        localCover: findLocalCover(path.dirname(cue.cuePath), dirArtist, album),
+        embeddedLyrics: ''
+      });
+    });
+  }
+  songs.sort((a, b) => {
+    const p = String(a.path).toLowerCase().localeCompare(String(b.path).toLowerCase());
+    if (p) return p;
+    return (a.cue ? a.cue.track : 0) - (b.cue ? b.cue.track : 0);
+  });
   return songs;
 });
 
@@ -483,53 +758,19 @@ function scoreLyric(song, c) {
   const score = 0.42 * titleSim + 0.28 * artistSim + 0.08 * albumSim + 0.12 * durSim + 0.10 * q;
   return { item: c, score: Math.round(score * 1000) / 1000, titleSim, artistSim, durSim, quality: q };
 }
-async function aiPickCandidate(ai, song, ranked) {
-  if (!ai || !ai.apiKey || !ai.baseUrl || !ai.model || !ranked.length) return null;
-  try {
-    const base = String(ai.baseUrl).replace(/\/+$/, '');
-    const url = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
-    const brief = ranked.slice(0, 4).map((r, i) => ({
-      index: i,
-      song: r.item.songName,
-      artist: r.item.singerName,
-      album: r.item.albumName || '',
-      duration: r.item.duration || 0,
-      source: r.item.source,
-      localScore: r.score
-    }));
-    const prompt = '你是音乐元数据匹配专家。目标歌曲：' + JSON.stringify({
-      song: song.songName, artist: song.singerName, album: song.albumName, duration: song.duration
-    }) + '\n候选歌词：' + JSON.stringify(brief) +
-      '\n请结合歌名、歌手、专辑、时长一致性，选出最可能是目标歌曲正确歌词的候选，仅返回 JSON：{"index":数字,"reason":"简短理由"}。若都不匹配返回 {"index":-1,"reason":"不匹配"}。';
-    const r = await httpPostJson(url, {
-      model: ai.model,
-      temperature: 0,
-      max_tokens: 160,
-      messages: [{ role: 'user', content: prompt }]
-    }, { Authorization: 'Bearer ' + ai.apiKey }, 9000);
-    if (r.status >= 300) return null;
-    const j = JSON.parse(r.body);
-    const content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
-    const m = /\{[\s\S]*?\}/.exec(content);
-    if (!m) return null;
-    const pick = JSON.parse(m[0]);
-    const idx = Number(pick.index);
-    if (Number.isInteger(idx) && idx >= 0 && idx < ranked.length) return { index: idx, reason: String(pick.reason || '') };
-  } catch (err) {}
-  return null;
-}
-
-ipcMain.handle('lyrics:autoMatch', async (e, { song, ai } = {}) => {
+ipcMain.handle('lyrics:autoMatch', async (e, { song, force } = {}) => {
   if (!song || !song.songName) return { ok: false, reason: '缺少歌曲信息' };
   const key = lyricKeyOf(song);
-  try {
-    const saved = fs.readFileSync(path.join(dataDir(), 'lyrics', safeName(key) + '.lrc'), 'utf8');
-    if (saved && lyricQuality(saved) > 0.4) return { ok: true, cached: true, text: saved, source: '本地歌词', score: 1 };
-  } catch (err) {}
-  if (song.embeddedLyrics && lyricQuality(song.embeddedLyrics) > 0.4) {
-    const text = song.embeddedLyrics;
-    try { fs.writeFileSync(path.join(dataDir(), 'lyrics', safeName(key) + '.lrc'), text, 'utf8'); } catch (err) {}
-    return { ok: true, text, source: '音频内嵌歌词', score: 1, engine: '本地智能解析' };
+  if (!force) {
+    try {
+      const saved = fs.readFileSync(path.join(dataDir(), 'lyrics', safeName(key) + '.lrc'), 'utf8');
+      if (saved && lyricQuality(saved) > 0.4) return { ok: true, cached: true, text: saved, source: '本地歌词', score: 1 };
+    } catch (err) {}
+    if (song.embeddedLyrics && lyricQuality(song.embeddedLyrics) > 0.4) {
+      const text = song.embeddedLyrics;
+      try { fs.writeFileSync(path.join(dataDir(), 'lyrics', safeName(key) + '.lrc'), text, 'utf8'); } catch (err) {}
+      return { ok: true, text, source: '音频内嵌歌词', score: 1, engine: '本地智能解析' };
+    }
   }
   const artist = splitArtists(song.singerName)[0] || '';
   const primary = [artist, song.songName].filter(Boolean).join(' ');
@@ -559,22 +800,13 @@ ipcMain.handle('lyrics:autoMatch', async (e, { song, ai } = {}) => {
     .sort((a, b) => b.score - a.score)
     .slice(0, 8);
   if (!ranked.length) return { ok: false, reason: '未找到高契合度歌词', candidates: 0 };
-  let chosen = ranked[0];
-  let engine = '本地智能语义匹配';
-  let aiReason = '';
-  const pick = await aiPickCandidate(ai, song, ranked);
-  if (pick) {
-    chosen = ranked[pick.index];
-    chosen.score = Math.min(1, chosen.score + 0.06);
-    engine = 'AI 语义校验';
-    aiReason = pick.reason;
-  }
+  const chosen = ranked[0];
   const sourceName = { kugou: '酷狗', lrclib: '开放曲库', netease: '网易云音乐', qq: 'QQ音乐' }[chosen.item.source] || '开放曲库';
   const text = chosen.item.text;
   try { fs.writeFileSync(path.join(dataDir(), 'lyrics', safeName(key) + '.lrc'), text, 'utf8'); } catch (err) {}
   return {
     ok: true, text, source: sourceName, score: Math.round(chosen.score * 100),
-    engine, aiReason, candidates: ranked.length,
+    engine: '本地智能匹配', candidates: ranked.length,
     matched: { songName: chosen.item.songName, singerName: chosen.item.singerName }
   };
 });
@@ -639,20 +871,21 @@ async function searchCoverCandidates(kind, name, artist) {
   }).filter(c => c.score >= 0.42).sort((a, b) => b.score - a.score).slice(0, 6);
 }
 
-ipcMain.handle('covers:smart', async (e, { kind, name, artist }) => {
+ipcMain.handle('covers:smart', async (e, { kind, name, artist, force } = {}) => {
   if (!name) return { ok: false, reason: '缺少名称' };
   const cacheKey = (kind === 'artist' ? 'ar:' : 'al:') + name.toLowerCase() + '|' + String(artist || '').toLowerCase();
   const cf = path.join(dataDir(), 'covers', crypto.createHash('md5').update(cacheKey).digest('hex') + '.jpg');
-  if (fs.existsSync(cf)) return { ok: true, path: cf, cached: true };
+  if (!force && fs.existsSync(cf)) return { ok: true, path: cf, cached: true };
   try {
     const cands = await searchCoverCandidates(kind, name, artist);
     if (!cands.length) return { ok: false, reason: '未匹配到图片' };
-    for (const c of cands.slice(0, 3)) {
+    for (const c of cands.slice(0, 4)) {
       try {
         const r = await httpGetBuffer(c.url, 8000);
         if (r.status === 200 && r.body.length > 2048 && /image/i.test(r.type)) {
           fs.writeFileSync(cf, r.body);
-          return { ok: true, path: cf, source: c.source, title: c.title, artist: c.artist, score: c.score };
+          return { ok: true, path: cf, source: c.source, title: c.title, artist: c.artist,
+            score: c.score, engine: '本地评分' };
         }
       } catch (err) {}
     }
@@ -752,6 +985,124 @@ ipcMain.handle('audio:prepare', async (e, song) => {
   }
 });
 
+// ===== GitHub 版本更新 =====
+function cmpVersion(a, b) {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map(Number);
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
+function downloadToFile(url, dest, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) return reject(new Error('重定向过多'));
+    const mod = url.startsWith('https:') ? https : http;
+    const req = mod.get(url, { headers: { 'User-Agent': 'TingCai-Updater' } }, res => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return resolve(downloadToFile(res.headers.location, dest, redirects + 1));
+      }
+      if (res.statusCode !== 200) return reject(new Error('HTTP ' + res.statusCode));
+      const tmp = dest + '.part';
+      const out = fs.createWriteStream(tmp);
+      res.pipe(out);
+      out.on('finish', () => { fs.renameSync(tmp, dest); resolve(dest); });
+      out.on('error', reject);
+      res.on('error', reject);
+    });
+    req.setTimeout(180000, () => req.destroy(new Error('下载超时')));
+    req.on('error', reject);
+  });
+}
+
+ipcMain.handle('update:check', async () => {
+  const current = require('./package.json').version;
+  try {
+    const r = await httpGet('https://api.github.com/repos/ccplancc/tingcai-player/releases/latest', 10000, {
+      'User-Agent': 'TingCai-Updater', 'Accept': 'application/vnd.github+json', 'Referer': ''
+    });
+    if (r.status !== 200) return { ok: false, current, reason: 'GitHub 返回 ' + r.status };
+    const j = JSON.parse(r.body);
+    const latest = String(j.tag_name || '').replace(/^v/i, '');
+    const asset = (j.assets || []).find(a => /\.zip$/i.test(a.name));
+    return {
+      ok: true, current, latest, tag: j.tag_name, name: j.name || '',
+      notes: j.body || '', url: j.html_url || 'https://github.com/ccplancc/tingcai-player/releases',
+      publishedAt: j.published_at || '', hasUpdate: cmpVersion(latest, current) > 0,
+      asset: asset ? { name: asset.name, size: asset.size, url: asset.browser_download_url } : null
+    };
+  } catch (err) { return { ok: false, current, reason: String(err) }; }
+});
+
+ipcMain.handle('update:install', async (e, info) => {
+  try {
+    const url = info && info.asset && info.asset.url;
+    if (!url || !/^https:\/\/github\.com\/ccplancc\/tingcai-player\/releases\/download\//.test(url)) {
+      return { ok: false, reason: '无效的更新地址' };
+    }
+    const appDir = path.dirname(process.execPath);
+    if (!fs.existsSync(path.join(appDir, '听彩.exe'))) return { ok: false, reason: '当前为开发模式，请使用便携版更新' };
+    const base = path.join(dataDir(), 'update');
+    fs.mkdirSync(base, { recursive: true });
+    const zip = path.join(base, 'TingCai_update.zip');
+    await downloadToFile(url, zip);
+    const stage = path.join(base, 'staging');
+    if (fs.existsSync(stage)) fs.rmSync(stage, { recursive: true, force: true });
+    fs.mkdirSync(stage, { recursive: true });
+    await new Promise((resolve, reject) => {
+      const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+        'Expand-Archive -LiteralPath "' + zip + '" -DestinationPath "' + stage + '" -Force'], { windowsHide: true });
+      let err = '';
+      p.stderr.on('data', d => { err += d.toString('utf8'); });
+      p.on('error', reject);
+      p.on('close', c => c === 0 ? resolve() : reject(new Error(err || ('解压失败 ' + c))));
+    });
+    const src = path.join(stage, '听彩');
+    if (!fs.existsSync(path.join(src, '听彩.exe'))) return { ok: false, reason: '更新包校验失败' };
+    const vbs = path.join(base, 'apply_update.vbs');
+    const lines = [
+      'Option Explicit',
+      'Dim appDir, srcDir, exe, fso, sh, wmi, q, i',
+      'appDir = WScript.Arguments(0)',
+      'srcDir = WScript.Arguments(1)',
+      'exe = WScript.Arguments(2)',
+      'Set fso = CreateObject("Scripting.FileSystemObject")',
+      'Set sh = CreateObject("WScript.Shell")',
+      'Set wmi = GetObject("winmgmts:.\\root\\cimv2")',
+      'For i = 1 To 40',
+      '  q = "Select * From Win32_Process Where Name = \x27" & exe & "\x27"',
+      '  If wmi.ExecQuery(q).Count = 0 Then Exit For',
+      '  WScript.Sleep 250',
+      'Next',
+      'WScript.Sleep 400',
+      'On Error Resume Next',
+      'CopyDir srcDir, appDir',
+      'If Err.Number <> 0 Then',
+      '  MsgBox "更新文件替换失败，请手动解压更新包到：" & vbCrLf & appDir, 16, "听彩更新"',
+      '  WScript.Quit 1',
+      'End If',
+      'sh.Run """" & fso.BuildPath(appDir, exe) & """", 1, False',
+      'Sub CopyDir(fromD, toD)',
+      '  Dim f, subF',
+      '  If Not fso.FolderExists(toD) Then fso.CreateFolder(toD)',
+      '  For Each f In fso.GetFolder(fromD).Files',
+      '    fso.CopyFile f.Path, fso.BuildPath(toD, f.Name), True',
+      '  Next',
+      '  For Each subF In fso.GetFolder(fromD).SubFolders',
+      '    CopyDir subF.Path, fso.BuildPath(toD, subF.Name)',
+      '  Next',
+      'End Sub'
+    ];
+    fs.writeFileSync(vbs, lines.join('\r\n'), 'utf8');
+    spawn('wscript.exe', [vbs, appDir, src, '听彩.exe'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    return { ok: true, tag: info.tag, size: info.asset.size };
+  } catch (err) { return { ok: false, reason: String(err) }; }
+});
+
 ipcMain.handle('shell:openPath', (e, p) => { try { shell.showItemInFolder(p); } catch (err) {} });
+ipcMain.handle('shell:openUrl', (e, url) => { try { if (/^https:\/\//.test(url)) shell.openExternal(url); } catch (err) {} });
 ipcMain.handle('win:minimize', () => { if (win) win.minimize(); });
 ipcMain.handle('win:close', () => { if (win) win.close(); });

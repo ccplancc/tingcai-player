@@ -52,8 +52,17 @@
       if (f <= anchors[0][0]) return anchors[0][1];
       if (f >= anchors[anchors.length - 1][0]) return anchors[anchors.length - 1][1];
       var t = (Math.log(f) - Math.log(lo[0])) / (Math.log(hi[0]) - Math.log(lo[0]));
-      return lo[1] + (hi[1] - lo[1]) * t;
+      return Math.round(lo[1] + (hi[1] - lo[1]) * t);
     });
+  }
+
+  var KEY_FREQ_LABEL = { 0: '20', 4: '50', 7: '100', 10: '200', 14: '500', 17: '1k', 20: '2k', 24: '5k', 27: '10k', 30: '20k' };
+  function freqLabel(i) {
+    return KEY_FREQ_LABEL[i] || '';
+  }
+  function gainLabel(v) {
+    var n = Math.round(Number(v) || 0);
+    return n > 0 ? ('+' + n) : String(n);
   }
 
   function apply() {
@@ -73,8 +82,10 @@
       '<div class="modal-bd ss-bd">',
       '<div class="ss-label">音效平铺</div><div id="ssEffects" class="ss-effects"></div>',
       '<div class="ss-label">均衡预设</div><div id="ssPresets" class="ss-presets"></div>',
-      '<div class="ss-eq-head"><span>31 段均衡器</span><label>前置增益 <input id="ssPreamp" type="range" min="-12" max="12" value="' + state.preamp + '"> <b id="ssPreampVal">' + state.preamp + ' dB</b></label></div>',
-      '<div id="ssEq" class="ss-eq"></div>',
+      '<div class="ss-eq-head"><span>31 段均衡器 <em>拖动推子调节各频段，0 dB 为平直</em></span>' +
+      '<label class="ss-preamp">前置增益 <input id="ssPreamp" type="range" min="-12" max="12" step="1" value="' + state.preamp + '"> <b id="ssPreampVal">' + state.preamp + ' dB</b></label></div>',
+      '<div class="ss-eq-wrap"><div class="ss-db-scale"><span>+12</span><span>0</span><span>-12</span></div><div id="ssEq" class="ss-eq"></div></div>',
+      '<div id="ssEqReadout" class="ss-eq-readout">悬停或拖动推子查看频段与增益</div>',
       '</div>',
       '<div class="modal-ft"><button id="ssReset" class="">恢复默认</button><button id="ssDone" class="primary">完成</button></div>',
       '</div>'
@@ -92,12 +103,36 @@
         return '<button class="ss-preset' + (state.preset === p.id ? ' active' : '') + '" data-preset="' + p.id + '">' + p.name + '</button>';
       }).join('');
     }
+    function setReadout(i, v) {
+      var box = document.getElementById('ssEqReadout');
+      if (!box) return;
+      if (i == null) { box.textContent = '悬停或拖动推子查看频段与增益'; return; }
+      var f = window.YunxAudio.EQ_FREQS[i];
+      box.textContent = '频段 ' + f + ' Hz　增益 ' + gainLabel(v) + ' dB';
+    }
+    function faderPos(v) { return (Math.max(-12, Math.min(12, v)) + 12) / 24 * 100; }
+    function setBandVisual(band, i, v) {
+      var pos = faderPos(v);
+      band.classList.toggle('zero', v === 0);
+      band.title = window.YunxAudio.EQ_FREQS[i] + ' Hz · ' + gainLabel(v) + ' dB';
+      band.querySelector('.ss-val').textContent = gainLabel(v);
+      band.querySelector('.ss-knob').style.bottom = pos + '%';
+      var fill = band.querySelector('.ss-fill');
+      fill.style.bottom = Math.min(50, pos) + '%';
+      fill.style.height = Math.abs(pos - 50) + '%';
+    }
     function drawEq() {
       var freqs = window.YunxAudio.EQ_FREQS;
       document.getElementById('ssEq').innerHTML = freqs.map(function (f, i) {
-        return '<div class="ss-band"><input type="range" min="-12" max="12" step="0.5" value="' + state.eq[i] + '" data-i="' + i + '">' +
-          '<span>' + (f >= 1000 ? (f / 1000) + 'k' : f) + '</span><b>' + state.eq[i] + '</b></div>';
+        var v = Math.round(Number(state.eq[i]) || 0);
+        return '<div class="ss-band' + (v === 0 ? ' zero' : '') + '" data-i="' + i + '" title="' + f + ' Hz · ' + gainLabel(v) + ' dB">' +
+          '<b class="ss-val">' + gainLabel(v) + '</b>' +
+          '<div class="ss-fader" data-i="' + i + '"><div class="ss-track">' +
+          '<div class="ss-fill" style="bottom:' + Math.min(50, faderPos(v)) + '%;height:' + Math.abs(faderPos(v) - 50) + '%"></div>' +
+          '<div class="ss-knob" style="bottom:' + faderPos(v) + '%"></div></div></div>' +
+          '<span class="ss-freq' + (KEY_FREQ_LABEL[i] ? '' : ' hide') + '">' + freqLabel(i) + '</span></div>';
       }).join('');
+      setReadout(null);
     }
     drawEffects(); drawPresets(); drawEq();
 
@@ -117,13 +152,50 @@
       state.eq = interpolate(p.anchors, window.YunxAudio.EQ_FREQS);
       drawPresets(); drawEq(); apply();
     };
-    document.getElementById('ssEq').oninput = function (e) {
-      var inp = e.target.closest('input[data-i]'); if (!inp) return;
-      var i = Number(inp.getAttribute('data-i')), v = Number(inp.value);
+    var eqBox = document.getElementById('ssEq');
+    var dragging = null;
+    function valueFromPointer(fader, clientY) {
+      var r = fader.getBoundingClientRect();
+      var ratio = 1 - (clientY - r.top) / Math.max(1, r.height);
+      return Math.max(-12, Math.min(12, Math.round(ratio * 24 - 12)));
+    }
+    function updateBand(i, v) {
       state.eq[i] = v;
       state.preset = 'custom';
-      inp.parentNode.querySelector('b').textContent = v;
+      setBandVisual(eqBox.querySelector('.ss-band[data-i="' + i + '"]'), i, v);
+      setReadout(i, v);
       drawPresets(); apply();
+    }
+    eqBox.onpointerdown = function (e) {
+      var fader = e.target.closest('.ss-fader'); if (!fader) return;
+      var i = Number(fader.getAttribute('data-i'));
+      dragging = i;
+      eqBox.querySelector('.ss-band[data-i="' + i + '"]').classList.add('active');
+      updateBand(i, valueFromPointer(fader, e.clientY));
+      e.preventDefault();
+    };
+    eqBox.onpointerover = function (e) {
+      var fader = e.target.closest('.ss-fader'); if (!fader) return;
+      var i = Number(fader.getAttribute('data-i'));
+      if (dragging === null) setReadout(i, state.eq[i]);
+    };
+    eqBox.onpointerleave = function () { if (dragging === null) setReadout(null); };
+    document.addEventListener('pointermove', function (e) {
+      if (dragging === null) return;
+      var fader = eqBox.querySelector('.ss-fader[data-i="' + dragging + '"]');
+      if (fader) updateBand(dragging, valueFromPointer(fader, e.clientY));
+    });
+    document.addEventListener('pointerup', function () {
+      if (dragging === null) return;
+      var band = eqBox.querySelector('.ss-band[data-i="' + dragging + '"]');
+      if (band) band.classList.remove('active');
+      dragging = null;
+    });
+    eqBox.onwheel = function (e) {
+      var fader = e.target.closest('.ss-fader'); if (!fader) return;
+      var i = Number(fader.getAttribute('data-i'));
+      updateBand(i, Math.max(-12, Math.min(12, state.eq[i] + (e.deltaY < 0 ? 1 : -1))));
+      e.preventDefault();
     };
     document.getElementById('ssPreamp').oninput = function () {
       state.preamp = Number(this.value);
@@ -142,7 +214,7 @@
     engine = eng;
     if (saved) {
       state.effect = saved.effect || 'off';
-      state.eq = (saved.eq && saved.eq.length === 31) ? saved.eq : new Array(31).fill(0);
+      state.eq = (saved.eq && saved.eq.length === 31) ? saved.eq.map(function (v) { return Math.round(Number(v) || 0); }) : new Array(31).fill(0);
       state.preset = saved.preset || 'flat';
       state.preamp = Number(saved.preamp) || 0;
     }

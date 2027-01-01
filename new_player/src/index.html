@@ -9,12 +9,11 @@
 <div class="topbar">
   <div class="brand"><img class="brand-ico" src="../assets/app_32.png" alt=""><span class="brand-title">听彩</span><span class="logo" title="我听见了旋律的色彩"></span></div>
   <div class="top-quote" id="topQuote" title="治愈系短句"><span id="topQuoteText"></span></div>
-  <div class="top-meta"><span class="top-author">作者：云谷大叔</span><span class="top-ver" id="topVer">v1.1.2</span></div>
   <div class="top-search"><input id="topSearch" type="text" placeholder="搜索本地歌曲 / 歌手 / 专辑"></div>
   <div class="top-actions">
     <button id="btnAddFolder" class="tb-btn" title="添加音乐目录">＋ 添加目录</button>
     <button id="btnSpectrum" class="tb-btn" title="开关频谱光效">频谱光效</button>
-    <button id="btnSkin" class="tb-btn" title="切换皮肤">皮肤切换</button>
+    <button id="btnMore" class="tb-btn" title="更多设置">⚙ 更多设置</button>
     <button id="btnMini" class="tb-win" title="最小化">─</button>
     <button id="btnClose" class="tb-win" title="关闭">×</button>
   </div>
@@ -28,18 +27,14 @@
     <a class="side-item" data-view="albums">全部专辑</a>
     <a class="side-item" data-view="artists">歌手</a>
     <a class="side-item" data-view="quality">品质检测</a>
-    <div class="side-group">文件夹导入</div>
+    <div class="side-group side-folder" id="folderGroup"><span>文件夹</span><span class="folder-actions"><button id="btnRefreshFolders" class="fold-all-btn" title="重新扫描已导入目录">刷新</button><button id="btnFoldAllFolders" class="fold-all-btn" title="全部收起文件夹">全部收起</button></span></div>
     <div id="folderNav" class="folder-nav"></div>
     <div class="side-group side-fold" id="moodGroup"><span>颜色心情</span><i class="fold-caret">▾</i></div>
     <div id="moodNav" class="mood-nav folded"></div>
     <div class="side-group side-fold" id="genreGroup"><span>音乐类型</span><i class="fold-caret">▾</i></div>
     <div id="genreNav" class="genre-nav folded"></div>
-    <div class="side-group side-fold" id="toolGroup"><span>工具</span><i class="fold-caret">▾</i></div>
-    <div id="toolNav" class="tool-nav folded">
-      <a class="side-item" data-view="effects">音效中心</a>
-      <a class="side-item" data-view="tagEdit">标签管理</a>
-    </div>
   </aside>
+  <div id="sideSplitter" class="side-splitter" title="拖动调整侧栏宽度"></div>
 
   <section class="content">
     <div class="content-head">
@@ -51,13 +46,12 @@
         <span id="viewCount" class="ct-count"></span>
       </div>
     </div>
-    <div id="tableHead" class="table-head"><span>#</span><span>歌曲</span><span>歌手</span><span>专辑</span><span>时长</span></div>
+    <div id="tableHead" class="table-head"><span class="col-check"><input id="checkAll" type="checkbox" title="全选 / 取消"></span><span>#</span><span>歌曲</span><span>歌手</span><span>专辑</span><span>时长</span></div>
     <div id="songList" class="song-list"></div>
   </section>
 
   <aside id="lyricPanel" class="lyric-panel">
     <canvas id="spectrumCanvas" class="spectrum-canvas"></canvas>
-    <div id="healingLayer" class="healing-layer"></div>
     <button id="btnLrcExpand" class="lrc-expand-btn" title="展开歌词面板">‹</button>
     <div class="vinyl-wrap">
       <img class="vinyl" src="../assets/vinyl.png" alt="">
@@ -68,18 +62,20 @@
     <div class="lyric-body" id="lyricBody"><div class="lyric-track" id="lyricTrack"></div></div>
     <div class="lyric-fade lyric-fade-top"></div>
     <div class="lyric-fade lyric-fade-bot"></div>
-    <button id="btnLyricSearch" class="lyric-search-btn" title="搜索 / 导入歌词">搜索</button>
-    <button id="btnAutoLrc" class="auto-lrc-btn" title="AI 智能匹配当前歌曲歌词">智能匹配</button>
-    <button id="btnCoverMatch" class="cover-match-btn" title="智能关联专辑与歌手封面">智能配图</button>
+    <div class="lyric-top-tools">
+      <button id="btnLyricSearch" class="lyric-search-btn" title="搜索 / 导入歌词">搜索</button>
+      <button id="btnCoverMatch" class="cover-match-btn" title="重新检索专辑与歌手封面（本地评分）">重新匹配封面</button>
+      <button id="btnAutoLrc" class="auto-lrc-btn" title="重新检索当前歌曲歌词（本地缓存 → 内嵌 → 四源评分）">重新匹配歌词</button>
+    </div>
   </aside>
 </div>
 
 <div class="playbar">
   <div class="pb-controls">
     <button id="btnMode" class="pb-btn mode" title="播放模式">⟳</button>
-    <button id="btnPrev" class="pb-btn" title="上一首">⏮</button>
-    <button id="btnPlay" class="pb-btn play" title="播放 / 暂停">▶</button>
-    <button id="btnNext" class="pb-btn" title="下一首">⏭</button>
+    <button id="btnPrev" class="pb-btn" title="上一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
+    <button id="btnPlay" class="pb-btn play" title="播放 / 暂停"></button>
+    <button id="btnNext" class="pb-btn" title="下一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
   </div>
   <div class="pb-song" id="pbSong">未播放</div>
   <div class="pb-progress">
@@ -90,6 +86,24 @@
     <button id="btnEq" class="pb-btn txt" title="音效中心">音效</button>
     <button id="btnMute" class="pb-btn" title="静音">🔊</button>
     <input id="pbVolume" type="range" min="0" max="100" value="70" title="音量">
+  </div>
+</div>
+
+<div id="moreMenu" class="more-menu" style="display:none">
+  <div class="mm-hd">⚙ 更多设置</div>
+  <a class="mm-item" data-mm="effects">音效中心</a>
+  <a class="mm-item" data-mm="tagEdit">标签管理</a>
+  <a class="mm-item" data-mm="assoc">文件关联</a>
+  <div class="mm-sep"></div>
+  <a class="mm-item" data-mm="update">检查更新</a>
+  <label class="mm-check" title="提升播放进程优先级与核心亲和，减少高负载下爆音/卡顿">
+    <input type="checkbox" id="mmCpuExclusive"> CPU 独占
+  </label>
+  <div class="mm-hint">高优先级 + 独立核心亲和</div>
+  <div class="mm-sep"></div>
+  <div class="mm-meta">
+    <div class="mm-brand">听彩 · 我听见了旋律的色彩</div>
+    <div>作者：云谷大叔 <span class="mm-ver" id="topVer">v1.2.1</span></div>
   </div>
 </div>
 

@@ -13,7 +13,7 @@ ELECTRON_DIST = os.path.join(SRC, 'node_modules', 'electron', 'dist')
 PNG_DIR = os.path.join(ROOT, 'work', 'tingcai_brand_pack', '各尺寸PNG')
 DIST = os.path.join(ROOT, 'dist', 'yunx_new')
 APP_DIR = os.path.join(DIST, 'resources', 'app')
-ZIP_PATH = os.path.join(ROOT, '听彩_星虹夜色版_v1.1.2.zip')
+ZIP_PATH = os.path.join(ROOT, '听彩_星虹夜色版_v1.2.1.zip')
 
 sys.path.insert(0, os.path.join(ROOT, 'work'))
 from icon_patch import pe_layout, walk_entries
@@ -69,8 +69,8 @@ def patch_version_info(d, base, r2o):
         'LegalCopyright': 'Copyright (C) 云谷大叔. All rights reserved.',
         'OriginalFilename': '听彩.exe',
         'ProductName': '听彩',
-        'FileVersion': '1.1.2.0',
-        'ProductVersion': '1.1.2.0',
+        'FileVersion': '1.2.1.0',
+        'ProductVersion': '1.2.1.0',
     }
     count = 0
     for path, _data, de, drva, dsz in walk_entries(d, base, base):
@@ -151,7 +151,7 @@ def prepare_app():
             shutil.copy2(s, t)
     os.makedirs(APP_DIR, exist_ok=True)
     # 应用代码
-    for name in ('main.js', 'preload.js', 'package.json', 'src', 'assets', 'icons', 'bin'):
+    for name in ('main.js', 'preload.js', 'package.json', 'file_assoc.vbs', 'src', 'assets', 'icons', 'bin'):
         s = os.path.join(SRC, name)
         t = os.path.join(APP_DIR, name)
         if os.path.isdir(s):
@@ -188,6 +188,7 @@ def write_assoc_vbs():
         "exePath = fso.BuildPath(appDir, \"听彩.exe\")",
         "action = \"set\"",
         "If WScript.Arguments.Count > 0 Then action = LCase(WScript.Arguments(0))",
+        "If WScript.Arguments.Count > 2 And Len(WScript.Arguments(2)) > 0 Then exePath = WScript.Arguments(2)",
         "If Not fso.FileExists(exePath) Then",
         "    WScript.Echo \"未找到 听彩.exe\"",
         "    WScript.Quit 1",
@@ -197,11 +198,13 @@ def write_assoc_vbs():
         "    eProg = \"tingcai.\" & LCase(ext)",
         "    key = \"HKCU\\Software\\Classes\\\" & eProg & \"\\\"",
         "    If action = \"unset\" Then",
-        "        sh.RegDelete \"HKCU\\Software\\Classes\\.\" & LCase(ext) & \"\\\"",
+        "        sh.RegDelete \"HKCU\\Software\\Classes\\.\" & LCase(ext) & \"\\OpenWithProgids\\\" & eProg",
+        "        sh.RegDelete \"HKCU\\Software\\Classes\\.\" & LCase(ext) & \"\\OpenWithProgids\\\"",
         "        sh.RegDelete key & \"shell\\open\\command\\\"",
         "        sh.RegDelete key & \"shell\\open\\\"",
         "        sh.RegDelete key & \"DefaultIcon\\\"",
         "        sh.RegDelete key",
+        "        sh.RegDelete \"HKCU\\Software\\Classes\\.\" & LCase(ext) & \"\\\"",
         "    Else",
         "        icoPath = fso.BuildPath(appDir, \"icons\\听彩_\" & ext & \".ico\")",
         "        sh.RegWrite key, \"听彩 \" & ext & \" 音频\", \"REG_SZ\"",
@@ -221,31 +224,34 @@ def write_assoc_vbs():
 
 
 def write_readme():
-    txt = """听彩 · 高品质智能音乐播放器 v1.1.2（星虹夜色）
+    txt = """听彩 · 高品质本地音乐播放器 v1.2.1（星曜黑）
 我听见了旋律的色彩
 作者：云谷大叔    发行者：云谷子
 ================================================
 
 一、启动
 双击「听彩.exe」即可运行，无需安装、无需账号、不依赖任何停服服务。
-默认隐藏原生菜单栏（File / Edit / View / Window / Help），界面更纯粹。
-数据保存在 %APPDATA%\\听彩\\tingcai（曲库目录、标签、皮肤、音效、歌词与封面缓存），
+默认隐藏原生菜单栏（File / Edit / View / Window / Help），并去掉 Windows 原生白色标题栏，
+顶栏与界面同色且可拖动窗口，按钮区不受影响。
+数据保存在 %APPDATA%\\听彩\\tingcai（曲库目录、标签、音效、歌词与封面缓存），
 首次启动会自动迁移旧版曲库、标签、歌词与封面缓存；彻底卸载只需删除本文件夹及该数据目录。
 
 二、核心能力
-1. AI 智能歌词自动关联：播放歌曲时自动读取音频内嵌歌词与本地缓存，缺失时并行检索
+1. 歌词自动关联与同步：播放歌曲时自动读取音频内嵌歌词与本地缓存，缺失时并行检索
    酷狗、开放曲库、网易云音乐与 QQ 音乐，按歌名/歌手/专辑/时长/歌词质量多因子评分，
-   自动选出最佳结果并即时同步滚屏、持久化为 .lrc。可在歌词区点「智能匹配」手动触发，
-   或在「搜索 → AI 设置」中填写兼容 OpenAI 的接口与模型，启用模型语义复核（可选，
-   密钥仅保存在本机；不配置也能使用本地智能评分）。
+   自动选出最佳结果并即时同步滚屏、持久化为 .lrc。可在歌词区点「重新匹配歌词」跳过缓存强制重检，
+   也可在「搜索」弹窗中手动选择、导入 .lrc 或粘贴歌词，保存后立即同步到歌词面板。
 2. 颜色心情 × 频谱光效：为歌曲添加颜色标签后，播放频谱自动切换为对应方案——
    明快「明快跃动」、宁静「静谧柔波」、温暖「暖阳余晖」、忧郁「深蓝雨幕」、
    激昂「炽烈节拍」、空灵「紫雾星尘」；无标签时按皮肤默认光效，打标即时生效。
-3. 本地曲库与文件夹导入：侧栏「文件夹导入」列出所有已导入目录及曲目数，支持添加、
-   移除、点击筛选；内容区「导入单曲」可追加文件。自动读取标签、时长、封面与编码参数。
+3. 本地曲库与目录自动分配：顶栏「＋ 添加目录」添加根目录后自动扫描并分配文件夹与歌手；
+   侧栏「文件夹」默认折叠，可逐级展开多级子目录与曲目数，支持移除、点击筛选、一键全部收起与
+   「刷新」重新扫描（外部新增/删除歌曲后点刷新即可同步目录树与列表）；
+   内容区「导入单曲」可追加文件。自动读取标签、时长、封面与编码参数。
 4. 全部专辑 / 歌手：卡片展示缩略图与曲目数，点击进入详情并「播放全部」。封面按
-   「音频内嵌封面 → 同目录封面图片 → 联网智能关联」优先级抓取，自动检索网易云音乐 /
-   QQ 音乐按相似度匹配并缓存；也可点歌词区「智能配图」手动关联。
+   「音频内嵌封面 → 同目录封面图片 → 联网智能关联并缓存」优先级抓取，自动检索网易云音乐 /
+   QQ 音乐按标题与歌手相似度排序；点歌词区「重新匹配封面」可强制重新检索当前视图的
+   专辑/歌手封面，并提示新增 / 更新 / 未匹配数量。
 5. 原版黑胶歌词区与展开面板：真实黑胶唱片、银色唱针与圆形主 Logo 徽章；播放时唱片
    与中心徽章同步匀速旋转、唱针自动落针，暂停时定格并抬针；歌词随播放进度自动高亮
    平滑滚屏。点击歌词区左侧「‹」可展开平铺主界面，再点「›」或按 Esc 收起。
@@ -253,22 +259,37 @@ def write_readme():
 7. 品质检测：扫描编码格式、采样率、位深、码率，并对无损曲目做 16k–20kHz 高频截止
    频谱分析，列出「疑似假无损」清单，支持筛选、播放与打开所在目录，结果自动缓存。
 8. 31 段均衡器 + 23 个平铺音效：每个音效独立线稿图示，无下拉轴，含均衡预设与前置增益。
-9. 音乐标签与折叠收纳：侧栏「颜色心情」「音乐类型」「工具」（音效中心、标签管理）
-   均默认折叠收纳，点击分组标题展开；心情单选、类型多选/自定义，支持筛选与批量打标。
-10. 全新星虹夜色品牌 UI：深紫星夜底色、彩虹手写标语「我听见了旋律的色彩」、彩虹顶栏细线与高亮歌词；
-    无颜色标签时频谱呈彩虹律动，打标后切换为对应心情方案。右上角「皮肤切换」可在
-    「星虹夜色 / 墨玉青玉 / 经典深黑」三套皮肤间手动切换并自动记忆。
-11. 音频格式关联：双击 file_assoc.vbs 关联 MP3/FLAC/WAV/APE/M4A/AAC/OGG/WMA 共 8 种
-    格式并启用专属星虹图标；命令行运行 cscript file_assoc.vbs unset 可取消关联。
-12. 治愈系留白：顶栏显示作者「云谷大叔」与版本号，并在顶栏与歌词区/空列表的留白处
-    随机缓慢浮动治愈系短文案；播放歌词出现后自动让位，不干扰阅读。
+9. 音乐标签与折叠收纳：侧栏「颜色心情」「音乐类型」默认折叠，点击分组标题展开；
+   心情单选、类型多选/自定义，支持筛选与批量打标。音效中心、标签管理、
+   文件关联、CPU 独占、检查更新以及作者/版本号统一收进顶栏「⚙ 更多设置」，侧栏不再保留「工具」分组。
+10. 星曜黑单套品牌 UI：深黑微紫底色与柔和渐变层次、彩虹手写标语「我听见了旋律的色彩」、
+    彩虹顶栏细线与高亮歌词；无颜色标签时频谱呈彩虹律动，打标后切换为对应心情方案。
+    侧栏分隔条、内容区、列表与弹窗统一采用同一套黑色质感，不再提供多皮肤切换。
+11. 音频格式关联：顶栏「⚙ 更多设置 → 文件关联」可一键关联 / 取消 MP3/FLAC/WAV/APE/
+    M4A/AAC/OGG/WMA 共 8 种格式并启用专属星虹图标（仅写当前用户注册表）；也可双击
+    file_assoc.vbs 关联，命令行运行 cscript file_assoc.vbs unset 取消关联。
+12. 治愈系短句：顶栏「⚙ 更多设置」底部显示作者「云谷大叔」与版本号，顶栏随机缓慢轮换
+    治愈系短句；主界面与歌词区不再出现浮动文案，保持画面干净。
 13. DTS 与非常规编码兼容：自动识别伪装成 PCM WAV 头的 DTS 6.1 等压缩码流，首次播放时
-    通过内置解码组件转为立体声 PCM 并缓存到 %APPDATA%\听彩\tingcai\transcode，避免杂音；
-    解码组件按需解压到 %APPDATA%\听彩\tingcai\bin，不改动原始音频文件。
+    通过内置解码组件转为立体声 PCM 并缓存到 %APPDATA%\\听彩\\tingcai\\transcode，避免杂音；
+    解码组件按需解压到 %APPDATA%\\听彩\\tingcai\\bin，不改动原始音频文件。
+14. GitHub 更新：顶栏「⚙ 更多设置 → 检查更新」连接 GitHub Releases，可查看版本说明并
+    一键下载、替换重启；也可直接打开 GitHub 发布页手动下载。
+15. CUE 整轨分曲：自动识别目录中的 .cue 文件（兼容 UTF-8 / GBK 编码），按 INDEX 时间
+    展开为独立曲目列表，播放、进度拖动与歌词同步均按单曲时间段进行，不再只显示整轨文件。
+16. CUE 单曲独立选择：每首分曲独立播放、高亮、上一首/下一首、最近播放与标签/歌词；
+    行首复选框可单独勾选任意分曲用于「批量打标」（表头可全选），未勾选时仍作用于全部列表。
+17. 多级文件夹树：侧栏「文件夹」与「全部歌曲」同级高亮，支持逐级展开至少 5 层目录，
+    点击目录行即可展开/收起，「全部收起」一键收纳；侧栏默认加宽并可拖动右侧分隔条调整宽度（双击复原）。
+18. CPU 独占（低延迟播放）：复刻酷狗 HiFi 的 CPU 独占，顶栏「⚙ 更多设置」勾选「CPU 独占」后，
+    将播放进程设为高优先级、独占除 CPU0 外的核心亲和，并禁止后台降频节流，减少高负载下爆音/卡顿；
+    关闭即恢复默认，设置自动记忆。播放 / 上一首 / 下一首按钮同步加大并增加立体质感，
+    中央播放键采用星虹主 Logo 圆形徽章，切歌按钮改为统一线稿图标。
 
 三、技术说明
 本版为完全重写的 Electron 33 + Web Audio 架构，不再依赖原酷狗内核与任何在线服务账号。
 歌词与封面联网检索为可选增强能力，离线播放、标签、音效、歌词导入与同步均可完整使用。
+本版已彻底移除第三方大模型接口与相关配置入口，专注本地曲库的播放、分曲、标签与封面体验。
 窗口标题固定为「听彩 · 我听见了旋律的色彩」，不会被歌曲元数据改写。
 版本记录与迭代历史见 GitHub 仓库 CHANGELOG.md。
 """
